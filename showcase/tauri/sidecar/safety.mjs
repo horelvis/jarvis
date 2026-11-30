@@ -23,6 +23,14 @@ const SECRET = [
   // Linux: GNOME's keyring and KDE's wallet, pass, the NSS certificate store and Firefox's saved logins and cookies.
   /(^|\/)\.local\/share\/(keyrings|kwalletd)(\/|$)/, /(^|\/)\.password-store(\/|$)/, /(^|\/)\.pki(\/|$)/,
   /(^|\/)\.mozilla\/.*\/(cookies\.sqlite|logins\.json|key4\.db|cert9\.db)$/,
+  // Other AI tools' logins, Firefox and Chrome everywhere (Local State holds Chrome's cookie key on Windows), and the
+  // token files of common developer tools.
+  /(^|\/)\.codex\/auth\.json$/, /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.gemini\/oauth_creds\.json$/,
+  /\/Profiles\/.*\/(cookies\.sqlite|cert9\.db)$/i, /\/(Login Data For Account|Local State)$/,
+  /(^|\/)\.(pgpass|vault-token|yarnrc\.yml)$/, /(^|\/)\.cargo\/credentials(\.toml)?$/, /(^|\/)\.terraform\.d\/credentials\.tfrc\.json$/,
+  /(^|\/)\.config\/rclone\/rclone\.conf$/,
+  // Linux: a process's environment holds the API keys it was started with.
+  /^\/proc\/[^/]+\/environ$/,
 ];
 // Other apps' private data and synced libraries: reading these sets off macOS privacy prompts.
 const PRIVATE = [
@@ -41,6 +49,11 @@ const NO_WRITE = [
   /(^|\/)\.config\/(autostart|autostart-scripts|systemd|environment\.d|plasma-workspace\/(env|shutdown))(\/|$)/,
   /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.desktop$/i,
   /(^|\/)\.(xprofile|xinitrc|xsession|xsessionrc|pam_environment|bash_login|bash_logout)$/,
+  // Config that makes git, a shell, an editor, cargo or Python run a program the next time it starts (a git filter
+  // runs on `git status`, a .pth file on every python start), in the user's own terminal too.
+  /(^|\/)\.config\/(git|zsh|nvim|vim)(\/|$)/, /(^|\/)\.gitattributes$/, /(^|\/)\.git\/(config|hooks(\/|$))/,
+  /(^|\/)\.(zlogout|vimrc|gvimrc|exrc|tmux\.conf|pythonrc|pythonstartup)$/, /(^|\/)\.(oh-my-zsh|zsh|vim|ipython)(\/|$)/,
+  /(^|\/)\.cargo\/config(\.toml)?$/, /\/site-packages\/(.*\.pth|usercustomize\.py|sitecustomize\.py)$/,
 ];
 const SYSTEM_ROOTS = ['/System', '/usr', '/bin', '/sbin', '/etc', '/private', '/Library', '/Applications', '/var', '/opt', '/cores'];
 
@@ -179,16 +192,50 @@ export function splitCommand(cmd) {
   return out;
 }
 
-const words = (s) => (s.match(/"(?:\\.|[^"])*"|'[^']*'|\S+/g) ?? []).map((w) => w.replace(/^(['"])([\s\S]*)\1$/, '$2'));
+// The words of a command as the shell passes them on: quotes and escapes anywhere in a word are removed and the
+// pieces joined, so ~/.ss"h"/id_"rsa" and ~/.ss\h are the ~/.ssh paths the rules know. `tricky`: the word also uses
+// an expansion the rules can't follow (a variable other than $HOME, {a,b} braces, cmd.exe's %VAR%), so what it
+// becomes isn't checked. `win`: cmd.exe rules (Windows), where \ separates folders, ^ escapes and ' is plain text.
+function shellWords(s, win = false) {
+  const out = [];
+  let value = null, bare = '', q = null;
+  const push = () => {
+    if (value === null) return;
+    const tricky = (win ? /%[^%\s]+%|![^!\s]+!/ : /\$(?!HOME\b|\{HOME\})|\{[^{}]*(,|\.\.)[^{}]*\}/).test(bare);
+    out.push({ value, tricky }); value = null; bare = '';
+  };
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    // bare: the word with single-quoted text blanked out, where the shell still expands $ (and braces, outside quotes).
+    if (q === "'") { if (c === "'") q = null; else { value += c; bare += '_'; } continue; }
+    if (q === '"') {
+      if (c === '"') q = null;
+      else if (c === '\\' && !win && /[$`"\\\n]/.test(s[i + 1] ?? '')) { value += s[++i]; bare += '_'; }
+      else { value += c; bare += c === '$' ? c : c === '{' || c === '}' || c === ',' ? '_' : c; }
+      continue;
+    }
+    if (/\s/.test(c)) { push(); continue; }
+    if (value === null) value = '';
+    if (c === '"' || (c === "'" && !win)) { q = c; continue; }
+    if (c === (win ? '^' : '\\')) { value += s[++i] ?? ''; bare += '_'; continue; }
+    value += c; bare += c;
+  }
+  push();
+  return out;
+}
+const isWin = (home) => /^[a-z]:\//i.test(slash(home)) || process.platform === 'win32';
+const words = (s, win = false) => shellWords(s, win).map((w) => w.value);
 // Skip env assignments and wrappers to find the program that really runs. `assigns`: it sets environment variables
 // for it (PAGER=, MANPAGER=, GIT_EXTERNAL_DIFF= and the like can make a read-only program run another one).
 function program(ws) {
-  let i = 0, assigns = false;
+  let i = 0, assigns = false, wrapper = -1;
   while (i < ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i])) { i++; assigns = true; }
   while (i < ws.length && ['command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'caffeinate', 'env', 'xargs', 'stdbuf'].includes(path.basename(ws[i]))) {
-    i++; while (i < ws.length && ws[i].startsWith('-')) i++;
+    wrapper = i; i++; while (i < ws.length && ws[i].startsWith('-')) i++;
     while (i < ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i])) { i++; assigns = true; }
   }
+  // A wrapper with nothing after it is the program itself: a bare `env` lists the whole environment.
+  if (i >= ws.length && wrapper >= 0) i = wrapper;
   return { name: slash(ws[i] ?? '').split('/').pop().replace(/\.(exe|com|bat|cmd)$/i, ''), args: ws.slice(i + 1), assigns };
 }
 // "Read-only" programs that still write a file named in their arguments, or run another program they're given.
@@ -245,7 +292,9 @@ const READ_ONLY_SUB = {
   cargo: /^(--version|-V|tree|metadata|search)\b/, pip: /^(list|show|freeze|--version|search)\b/, pip3: /^(list|show|freeze|--version)\b/,
   defaults: /^(read|domains|find|read-type)\b/, networksetup: /^-(list|get)/, pmset: /^-g\b/,
   node: /^(-v|--version)$/, python3: /^(-V|--version)$/, python: /^(-V|--version)$/, ruby: /^(-v|--version)$/, go: /^(version|env)\b/,
-  java: /^(-version|--version)$/, rustc: /^(-V|--version)$/, env: /^$/, printenv: /^$/,
+  java: /^(-version|--version)$/, rustc: /^(-V|--version)$/,
+  // The environment holds the API keys the sidecar was started with: listing it always asks.
+  env: /(?!)/, printenv: /(?!)/,
 };
 
 // The program only looks, whatever paths it's given: the READ_ONLY list's rule (and sed -n …p), without side effects.
@@ -283,7 +332,7 @@ function treeTargets(name, args, pathArgs, joined, cwd, home) {
 }
 
 function checkSimple(text, pipeIn, home, cwd = home, opts = {}) {
-  const ws = words(text);
+  const ws = words(text, isWin(home));
   const prog = program(ws), args = prog.args;
   // Path checks see relative arguments from the folder a cd moved to.
   const at = (a) => (cwd !== home && !a.startsWith('-') && !/^[~/$]/.test(a) && !/^[a-z]:[\\/]/i.test(a) && !/^[a-z][a-z0-9+.-]*:\/\//i.test(a) ? path.join(cwd, slash(a)) : a);
@@ -404,9 +453,10 @@ function globHits(t, home, cwd) {
   } catch { return null; }
 }
 
-// Files a command writes with > >> &>, quotes removed; /dev/null and 2>&1 style copies left out.
-const redirectTargets = (text) => [...text.matchAll(/(?:^|[^>])>{1,2}(?!&)\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)/g)]
-  .map((m) => m[1].replace(/^(['"])([\s\S]*)\1$/, '$2')).filter((t) => t && t !== '/dev/null');
+// Files a command writes with > >> &>, quotes removed the way the shell does (~/.zsh"rc" is ~/.zshrc); /dev/null and
+// 2>&1 style copies left out.
+const redirectTargets = (text, win = false) => [...text.matchAll(/(?:^|[^>])>{1,2}(?!&)\s*((?:"[^"]*"|'[^']*'|[^\s;&|<>"'])+)/g)]
+  .map((m) => words(m[1], win)[0] ?? '').filter((t) => t && t !== '/dev/null');
 
 /** run_command. SAFE runs, ASK needs the user's yes, BLOCK never runs. `exists(path)`, if given, lets a redirect
  *  that makes a new file run like write_file making one; without it every redirect asks. */
@@ -425,6 +475,7 @@ function unrollLoop(s) {
 /** `cwd`: the folder the command starts in (default home); `own`: the runner's own folder (see checkWrite). */
 export function classifyCommand(cmd, home, { exists, cwd: start = null, own = null, readOnly = [] } = {}) {
   home = slash(home);
+  const win = isWin(home);
   const s0 = String(cmd ?? '').trim();
   const s = unrollLoop(s0) ?? s0;
   if (!s) return verdict(BLOCK, 'That command is empty.');
@@ -442,13 +493,16 @@ export function classifyCommand(cmd, home, { exists, cwd: start = null, own = nu
     if (cwd == null && v.level === SAFE) v = verdict(ASK, "I can't tell which folder that runs in.");
     // In a read-only folder only the looking commands run: anything that may change things is refused there.
     if (v.level !== BLOCK && v.level !== SAFE && cwd != null && inReadOnly(cwd, home, readOnly)) return verdict(BLOCK, READ_ONLY_REASON);
-    for (const r of redirectTargets(p.text)) {
+    // A word built by an expansion the rules can't follow (~/.s${X}sh, ~/.s{s,x}h, $SECRET_KEY) may be any file
+    // or value: it never runs on its own.
+    if (v.level === SAFE && shellWords(p.text, win).some((w) => w.tricky)) v = verdict(ASK, "I can't tell what a $variable or {a,b} in that command turns into.");
+    for (const r of redirectTargets(p.text, win)) {
       const t = /^~/.test(r) || isAbs(slash(r)) ? r : path.join(cwd ?? home, slash(r));
       const w = checkWrite(t, home, { exists: !exists || !!exists(norm(t, home)), own, readOnly });
       if (w.level === BLOCK) return verdict(BLOCK, w.reason);
       if ((w.level === ASK || cwd == null || /[$`*?{]/.test(r)) && v.level === SAFE) v = verdict(ASK, w.reason);
     }
-    const ws = words(p.text);
+    const ws = words(p.text, win);
     if (ws[0] === 'cd') {
       const t = ws[1];
       if (!t || t === '~') cwd = home;
@@ -465,7 +519,9 @@ export function classifyCommand(cmd, home, { exists, cwd: start = null, own = nu
 
 // ---------- opening things and fetching pages ----------
 
-const RUNNABLE = /\.(app|command|sh|bash|zsh|tool|terminal|scpt|scptd|applescript|workflow|action|pkg|mpkg|dmg|jar|py|rb|pl|js|mjs|exe|bat|cmd|ps1|shortcut|mobileconfig|kext|plugin|prefPane|saver|desktop|appimage|deb|rpm|run|flatpakref|flatpak|snap)\/?$/i;
+// Windows: script hosts (vbs, js, wsf, hta), shortcuts and links (lnk, url, appref-ms) and installers or settings
+// files (msi, reg, inf, cpl) run something when opened. macOS: .fileloc, .inetloc and .webloc open what they point at.
+const RUNNABLE = /\.(app|command|sh|bash|zsh|tool|terminal|scpt|scptd|applescript|workflow|action|pkg|mpkg|dmg|jar|py|rb|pl|js|mjs|exe|bat|cmd|ps1|shortcut|mobileconfig|kext|plugin|prefPane|saver|desktop|appimage|deb|rpm|run|flatpakref|flatpak|snap|vbs|vbe|jse|wsf|wsh|hta|lnk|url|msi|msp|mst|scr|cpl|reg|inf|com|pif|appref-ms|settingcontent-ms|library-ms|search-ms|psm1|psd1|fileloc|inetloc|webloc)\/?$/i;
 // Where installed apps live: opening one there just starts it. Linux lists them as .desktop files.
 const APP_DIRS = ['/Applications/', '/System/Applications/', '/System/Library/CoreServices/', '/usr/share/applications/', '/usr/local/share/applications/', '/var/lib/flatpak/exports/share/applications/', '/var/lib/snapd/desktop/applications/'];
 
