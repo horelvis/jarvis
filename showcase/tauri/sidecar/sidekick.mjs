@@ -29,6 +29,7 @@ import { createInterface } from 'node:readline';
 import {
   addFact, applySynced, syncSnapshot, DIR as STORE_DIR, repeatLabel, startOfDay, applyFold, approxTokens, archiveFolded, clearFacts, clearFinished, compactTrigger, fitContext, flushWrites, forgetFact, isSummary, listItems, listFacts, nextDue, pickFacts, planFold,
   touchFacts, forDisk, forProvider, loadLatestSession, newSession, openCommitments, pruneSessions, readJson, saveSession, takeDueReminders, updateCommitment, writeJson,
+  markLearned, pendingLiveSessions, recapText, recentTurns, saveLiveSession,
 } from './store.mjs';
 import { foldInput, foldPrompt, memoryFacts, oneAtATime, oneShot, parseBrain, parseSkill, shouldLearn, skillInput, skillPrompt, soundsWrong, transcript } from './brain.mjs';
 import { briefNote } from './brief.mjs';
@@ -36,7 +37,7 @@ import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions,
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
 import { DEFAULT_LIVE_MODEL, DEFAULT_VOICE_MODE, liveVoiceOf, setLiveVoice, setVoiceMode, voiceModeOf } from './voicemode.mjs';
-import { cancelHighlightOpen, createLiveCall, lookAtArea, openForHighlight } from './livecall.mjs';
+import { cancelHighlightOpen, createLiveCall, learnPendingCalls, lookAtArea, MIN_LEARN_CHARS, openForHighlight } from './livecall.mjs';
 import { listenThenAsk } from './areaask.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
 import { EMOTES, EchoFilter, ReplyStream, ThoughtFilter } from './reply.mjs';
@@ -75,7 +76,10 @@ import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, t
 import { z } from 'zod';
 
 console.log = console.info = (...a) => console.error(...a);
-const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+// shellGone: the shell has quit (stdin closed) and its end of stdout with it; writing then only fails with EPIPE.
+let shellGone = false;
+const send = (o) => { if (shellGone) return; process.stdout.write(JSON.stringify(o) + '\n'); };
+process.stdout.on('error', (e) => { if (e.code === 'EPIPE') shellGone = true; else console.error('stdout', e); });
 // While the setup guide is open, Sidekick talks through it instead of the desktop overlay.
 let onboarding = false;
 let focusBlock = null, focusTimer = null; // focus mode (below)
@@ -1444,7 +1448,9 @@ const desk = newsDesk({
 const stir = desk.stir;
 // Live mode (livecall.mjs): a tap of the talk chord opens a Gemini Live call with this same prompt and these same
 // tools; Classic never makes one. The key is the Gemini voice key (or the Model page's Gemini key).
-const liveSystem = () => { const l = livePrompt('', { live: true }); return `${system()}\n\n${l.turn}\n${l.memory}`; };
+// A call starts with what was said lately (Live or Classic, the last 24 h), so it picks up the thread; read per connect.
+const liveRecap = () => { try { return recapText(recentTurns({ since: Date.now() - 864e5, clean: stripNote }), userName); } catch (e) { console.error('[live] recap', e?.message); return ''; } };
+const liveSystem = () => { const l = livePrompt('', { live: true }); const recap = liveRecap(); return `${system()}\n\n${l.turn}\n${l.memory}${recap ? `\n\n${recap}` : ''}`; };
 const liveCall = createLiveCall({
   makeBrain: async (emit) => {
     const [key] = await voiceKey('gemini').catch(() => [null]);
@@ -1456,8 +1462,16 @@ const liveCall = createLiveCall({
   newTurn: startRequest,
   log: logLine,
   inkStarted: (id, seg) => ink.started(id, seg),
-  // A hung-up call gets the memory pass a Classic conversation gets when it ends (logged as memory, why live_<how>).
-  onEnd: (messages, why) => memoryPass({ id: 'live', messages }, `live_${why}`),
+  // Every call is kept as its own session file (kind 'live'), on quit too; Classic never resumes one.
+  onSave: (messages, why) => {
+    const s = saveLiveSession(messages, { why, model: config.liveModel || DEFAULT_LIVE_MODEL });
+    logLine('live_saved', { session: s.id, why, messages: messages.length });
+    if (why !== 'quit') pruneSessions();
+    return s;
+  },
+  // A hung-up call gets the memory pass a Classic conversation gets when it ends (logged as memory, why live_<how>),
+  // then its file is marked learned. Without a model the pass can't run: it stays pending for a later start.
+  onEnd: (messages, why, s) => memoryPass({ id: s?.id ?? 'live', messages }, `live_${why}`).then(() => (s && config.model ? markLearned(s.id) : null)),
 });
 // news: the agent ids this system turn passes on.
 const snoozeListenOn = () => VOICE_OK && !!config.voice && !!config.snoozeListen && voiceReady() && !intro;
@@ -3085,6 +3099,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'agent_dismiss') agents.dismiss(String(m.id));
 }).on('close', () => {
   // The app quit (or is restarting for an update): save a reply still running, let the last saves land, never hang.
+  shellGone = true;
   if (busy) syncSession();
   liveCall.hangUp('quit');
   agents.stopAll();
@@ -3111,6 +3126,13 @@ ensureModel();
 refreshCatalogs();
 // The first request after launch gets a warm Claude Code too.
 if (config.onboarded) warmUp();
+// Live calls the app quit during get their memory pass now, one at a time behind any other pass (memoryQueue).
+async function learnPendingLive() {
+  if (!config.model) return; // nothing to run it with yet: they stay pending
+  const pending = await pendingLiveSessions(MIN_LEARN_CHARS);
+  if (pending.length) await learnPendingCalls({ pending, pass: (s) => memoryPass(s, 'live_pending'), mark: markLearned, log: logLine });
+}
+learnPendingLive().catch((e) => console.error('[live] pending', e?.message));
 // Due commitments turn into a nudge, but only when Sidekick isn't mid-conversation.
 async function remindTick() {
   if (busy || queued || loggingIn || onboarding) { reminderRetry(); return; }

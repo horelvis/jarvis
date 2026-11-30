@@ -47,9 +47,10 @@ const frameLevel = (data) => {
  * the way Classic starts one per message (per-turn Allows, freshness and the hold after send_agent). onEnd(messages,
  * why): at hang-up, what was said in the call as conversation messages (brain.mjs transcript's shape: his words, hers,
  * the tools and what they returned), for the memory pass Classic runs when a conversation ends; only when he said
- * enough (MIN_LEARN_CHARS), and never when the app quits.
+ * enough (MIN_LEARN_CHARS), and never when the app quits. onSave(messages, why): at every hang-up where something was
+ * said, quitting included, first, to keep the transcript; what it returns is onEnd's third argument (the saved session).
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onEnd = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, now = Date.now }) {
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onSave = () => null, onEnd = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, now = Date.now }) {
   let brain = null, call = 0, capturing = false, opening = false;
   let ready = false, pending = []; // ready: the call is up; pending: crops waiting for it
   let turn = null; // her reply on screen: { shown, speech }
@@ -186,11 +187,14 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     log('live_end', { why, ...callStats() });
     keepAll();
     const said = messages; messages = [];
-    // Quitting cuts a pass off at exit (maybe after forgetting a fact, before adding its replacement); a call where he
-    // said under ~20 characters ("Hey", "Stop") has nothing to learn.
+    // Kept first (on quit too, synchronously enough to land before exit), so the next call and the next start have it.
+    let saved = null;
+    if (said.length) try { saved = onSave(said, why); } catch (err) { console.error('[live] save', err?.message); }
+    // Quitting cuts a pass off at exit (maybe after forgetting a fact, before adding its replacement): the next start
+    // runs it from the saved call. A call where he said under ~20 characters ("Hey", "Stop") has nothing to learn.
     const heard = said.filter((m) => m.role === 'user').reduce((n, m) => n + m.content.length, 0);
     if (why !== 'quit' && heard >= MIN_LEARN_CHARS) {
-      try { Promise.resolve(onEnd(said, why)).catch((err) => console.error('[live] memory pass', err?.message)); } catch (err) { console.error('[live] memory pass', err?.message); }
+      try { Promise.resolve(onEnd(said, why, saved)).catch((err) => console.error('[live] memory pass', err?.message)); } catch (err) { console.error('[live] memory pass', err?.message); }
     }
     return true;
   }
@@ -268,6 +272,19 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     /** A background agent's news for the open call; false when there's no call to take it. */
     news(text) { if (!brain) return false; brain.news(text); return true; },
   };
+}
+
+/**
+ * At start: the memory pass for Live calls the app quit during (pendingLiveSessions), one at a time, each marked learned
+ * once its pass ran. pass(session) is sidekick's memoryPass (its queue keeps it from overlapping any other pass).
+ */
+export async function learnPendingCalls({ pending, pass, mark, log = () => {} }) {
+  let done = 0;
+  for (const s of pending) {
+    try { await pass(s); await mark(s.id); done++; } catch (err) { console.error('[live] pending pass', err?.message); }
+  }
+  log('live_pending', { found: pending.length, learned: done });
+  return done;
 }
 
 /**
