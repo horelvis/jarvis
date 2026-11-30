@@ -323,9 +323,33 @@ fn to_sidekick_buddy(app: &AppHandle, msg: &Value) {
     }
 }
 
+// What a web page may send the sidecar through `sidecar_send`. Rust and the voice helper write to the sidecar directly
+// (`to_sidecar`), so their messages never pass here: a page that could send `voice`, `highlight` or `live_look` would
+// hand the sidecar a file to read and delete, and `screenshot_done`/`clipboard_done` would answer for the shell.
+// Kept in step with what the pages send by sidecar/test/pageipc.test.mjs.
+const PAGE_TYPES: &[&str] = &[
+    "answer", "auto_listen", "card_image", "cli", "copy_bind", "copy_problem", "draw_done", "draw_started", "draw_wait_done",
+    "ink_action", "ink_cleared", "ink_closed", "ink_pinned", "list_card", "list_toggle", "listen_cancel", "live_hangup", "menu",
+    "open_link", "panel_fishkey", "panel_geminikey", "panel_key", "panel_local_add", "panel_open", "quiz_done", "reply_said",
+    "secondbrain", "set_actions", "set_keys", "set_login", "ui_ready",
+];
+// The onboarding's steps and chat, and the agent rows' buttons.
+const PAGE_PREFIXES: &[&str] = &["ob_", "chat_", "agent_"];
+// Sent by Rust under a page prefix: when the onboarding window closes.
+const NOT_FROM_PAGES: &[&str] = &["ob_closed"];
+
+fn page_msg_ok(msg: &Value) -> bool {
+    let Some(t) = msg.get("type").and_then(Value::as_str) else { return false };
+    !NOT_FROM_PAGES.contains(&t) && (PAGE_TYPES.contains(&t) || PAGE_PREFIXES.iter().any(|p| t.starts_with(p)))
+}
+
 #[tauri::command]
 fn sidecar_send(app: AppHandle, msg: Value) {
-    to_sidecar(&app, &msg);
+    if page_msg_ok(&msg) {
+        to_sidecar(&app, &msg);
+    } else {
+        eprintln!("[jarvis] a page sent a message it may not send: {}", msg.get("type").and_then(Value::as_str).unwrap_or("(no type)"));
+    }
 }
 
 /// The input bubble needs keystrokes: make the overlay key while typing, then hand focus back.
@@ -2000,6 +2024,20 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pages_send_only_their_own_messages() {
+        let ok = |v: Value| page_msg_ok(&v);
+        for t in ["answer", "menu", "ui_ready", "ob_step", "ob_fishkey", "chat_start", "agent_stop", "panel_geminikey", "card_image"] {
+            assert!(ok(json!({ "type": t })), "{t} from a page");
+        }
+        for t in ["voice", "voice_state", "highlight", "live_look", "live_pcm", "screenshot_done", "clipboard_done", "ob_closed", "user_click", "snap", "diagnostics", ""] {
+            assert!(!ok(json!({ "type": t })), "{t} never from a page");
+        }
+        assert!(!ok(json!({ "text": "hi" })), "a message without a type");
+        assert!(!ok(json!({ "type": 7 })), "a type that isn't text");
+        assert!(!ok(json!("answer")), "not an object");
+    }
 
     #[test]
     fn a_second_launch_says_what_it_wants_with_one_flag() {

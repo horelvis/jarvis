@@ -61,6 +61,10 @@ curl installers`. Types: ✨ feat · 🐛 fix · 🔧 chore · ♻️ refactor �
   When GitHub's release links fail, the updater falls back to the copy on the `updates` branch, which
   `.github/workflows/update-feed.yml` writes whenever a release is published; downloads go through the API.
 
+- The webviews run under a Content-Security-Policy (`app.security.csp` in `tauri.conf.json`): scripts only from the
+  app's own files (no inline `<script>`, no `eval`), images from the app or `data:` URLs. Pages reach the sidecar only
+  through `sidecar_send`, which passes on the types in `PAGE_TYPES`/`PAGE_PREFIXES` (`src-tauri/src/main.rs`): add a
+  new page message type there (`test/pageipc.test.mjs` and `test/csp.test.mjs` check both).
 - CI lives in `.github/workflows/ci.yml` and must stay green.
 - Never commit with `--no-verify`.
 - Never commit experiments (prototypes, test pages, design tools). They stay local and are listed in `.git/info/exclude`; check `git status` before every commit.
