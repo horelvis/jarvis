@@ -60,6 +60,9 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
   let playEnd = 0, wakeAfter = 0; // when her voice received so far ends playing; no wake opens a call before wakeAfter
   let cutId = null, loudMs = 0; // cutId: the reply he cut in on (its late audio is dropped); loudMs: how long he's been loud
   let echo = 0, echoMs = 0; // her voice's level on the mic in this call (see CUT_IN), and how much of it was heard
+  let barMs = 0, barPeak = 0; // the voice bars: the loudest frame of the last 50 ms of mic, sent while he talks
+  // Mic loudness for the bars, as Classic's helper level: 0 at -50 dB (a quiet room) to 1 at -10 dB (speaking up close).
+  const barLevel = (rms) => Math.round(Math.max(0, Math.min(1, (20 * Math.log10(Math.max(rms, 1e-6)) + 50) / 40)) * 100) / 100;
   const cutLevel = () => Math.max(cutIn.rms, echo * (cutIn.over ?? 3), echoMs < (cutIn.learnMs ?? 0) ? (cutIn.loud ?? 0) : 0);
   // draw in the call: its lines are said by her after the tool answers, so its overlay segments are held here (by
   // tool call id) and released when her voice after that answer starts. answered: the answer went out.
@@ -239,7 +242,13 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
       if (!brain) return;
       const { rms, ms } = frameLevel(data);
       stats.ms += ms; stats.sq += rms * rms * ms; stats.peak = Math.max(stats.peak, rms);
-      if (!speechId) { loudMs = 0; brain.pushAudio(data); return; }
+      if (!speechId) {
+        loudMs = 0; brain.pushAudio(data);
+        barPeak = Math.max(barPeak, rms); barMs += ms;
+        if (barMs >= 50) { ui({ kind: 'live', level: barLevel(barPeak) }); barMs = 0; barPeak = 0; }
+        return;
+      }
+      barMs = 0; barPeak = 0; // her voice moves the bars while she talks
       const level = cutLevel();
       if (rms < level) {
         // Her echo, not him: learn its level, and send Gemini silence so its own voice detection doesn't cut her either.

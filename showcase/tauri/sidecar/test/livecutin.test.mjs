@@ -121,5 +121,22 @@ const setup = async () => {
   call.hangUp();
 }
 
+{ // The mic level reaches the screen's voice bars while he talks (0 to 1, louder is higher, at most every 50 ms), and
+  // not while she talks (her voice moves them then).
+  const { s, call, uis } = await setup();
+  const levels = () => uis.filter((m) => m.kind === 'live' && m.level != null).map((m) => m.level);
+  for (const f of frames(0.01, 3)) call.pcm(f);
+  for (const f of frames(0.3, 3)) call.pcm(f);
+  const got = levels();
+  assert.ok(got.length >= 2 && got.length <= 6, `throttled (${got.length})`);
+  assert.ok(got.every((v) => v >= 0 && v <= 1), 'between 0 and 1');
+  assert.ok(got.at(-1) > got[0], 'louder is higher');
+  const n = levels().length;
+  s.server(her('AAAA'));
+  for (const f of frames(0.01, 10)) call.pcm(f);
+  assert.equal(levels().length, n, 'none while she talks');
+  call.hangUp();
+}
+
 console.log('live cut-in tests passed');
 process.exit(0);
