@@ -81,6 +81,8 @@ final class LiveMic {
             let eng = AVAudioEngine()
             let input = eng.inputNode
             if let dev, !InputDevice.use(dev, on: input) { continue }
+            // No microphone behind this input: nothing to stream, and a tap on it would crash the helper.
+            guard InputDevice.canTap(input) else { continue }
             do {
                 // Before reading the format: voice processing changes it.
                 try input.setVoiceProcessingEnabled(true)
@@ -92,7 +94,7 @@ final class LiveMic {
                 log("live mic: no echo cancellation on device \(dev ?? 0): \(error)")
             }
             let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0, let pcm = LivePCM(from: format) else { continue }
+            guard InputDevice.canTap(input), format.sampleRate > 0, format.channelCount > 0, let pcm = LivePCM(from: format) else { continue }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
                 let data = pcm.convert(buffer)
                 if !data.isEmpty { DispatchQueue.main.async { emit(LivePCM.message(data)) } }

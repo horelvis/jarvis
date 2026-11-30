@@ -444,8 +444,12 @@ const callSetup = ({ makeBrain, answer = null, tools = [], holdMs } = {}) => {
   const before = stops();
   for (let i = 0; i < 10; i++) call.pcm(frame(10)); // near silence
   assert.equal(stops(), before, 'quiet room: she keeps talking');
+  // Speech at twice the bar but under CUT_IN.loud: it has to last CUT_IN.slow times as long as loud speech, so a peak
+  // of her own echo through the speakers can't cut her off (measured: up to ~250 ms at 0.05-0.065).
   const loud = Math.round(CUT_IN.rms * 32768 * 2);
-  for (let ms = 0; ms < CUT_IN.holdMs + 50; ms += 50) call.pcm(frame(loud));
+  for (let ms = 0; ms < CUT_IN.holdMs; ms += 50) call.pcm(frame(loud));
+  assert.equal(stops(), before, 'not after CUT_IN.holdMs at that level');
+  for (let ms = CUT_IN.holdMs; ms < CUT_IN.holdMs * CUT_IN.slow + 50; ms += 50) call.pcm(frame(loud));
   assert.equal(stops(), before + 1, 'he talked over her: stopped once');
   // Her late audio for the reply he cut in on is dropped.
   const chunks = () => uis.filter((m) => m.kind === 'speech' && m.pcm).length;

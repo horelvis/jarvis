@@ -370,6 +370,14 @@ final class Feed {
 // Wake listening keeps the mic open. On a Bluetooth headset that drops it (AirPods too) to call-quality sound for as
 // long as it's on, so it listens on the built-in mic instead. A mic picked in the panel is used for everything.
 enum InputDevice {
+    /// Whether a microphone is really behind this input: its hardware side has channels and a sample rate. Without
+    /// one (a Mac mini with nothing plugged in, a monitor's empty input) the output side still reads 2 ch 44.1 kHz,
+    /// and a tap on it throws an Objective-C exception Swift can't catch (or crashes outright), which took the whole
+    /// helper down as Live or listening started. Check this before every installTap.
+    static func canTap(_ input: AVAudioInputNode) -> Bool {
+        let hw = input.inputFormat(forBus: 0)
+        return hw.channelCount > 0 && hw.sampleRate > 0
+    }
     private static func addr(_ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
@@ -621,6 +629,9 @@ final class Voice {
         didSet { if wakeOn && wakeHold != oldValue { wakeLog(wakeHold ? "paused while Jarvis answers" : "resumed") } }
     }
     private var wakeLoud = 0.0, wakeLevelAt = 0.0 // seconds loud enough to be speech in this wake window
+    // Why the recogniser was swapped for a fresh one in this window without a phrase: it ended on its own, or a
+    // "benign" error by code. Only counts reach the log, never words.
+    private var wakeEnds = 0, wakeErrs: [Int: Int] = [:]
     private var wakeCooldownUntil = 0.0, wakeRetryAt = 0.0, wakeAt = 0.0
     private var wakeStartedAt = 0.0, wakeDrops = 0 // wake listening that keeps stopping soon after it starts (backOffWake)
     private var engineRestarted = false // this engine was restarted once after a device change
@@ -1181,7 +1192,11 @@ final class Voice {
         if let m = wakeMiss { wakeLog("missed (\(m))") }
         else if !wakeText.isEmpty { wakeLog("heard \(WakeWord.tokens(wakeText).count) words, not the phrase") }
         else if wakeLoud >= 0.5 { wakeLog("heard sound for \(String(format: "%.1f", wakeLoud)) s, but no words came back") }
-        wakeMiss = nil; wakeLoud = 0
+        if wakeEnds > 0 || !wakeErrs.isEmpty {
+            let errs = wakeErrs.sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }.joined(separator: " ")
+            wakeLog("recogniser restarted: ended by itself \(wakeEnds)×\(errs.isEmpty ? "" : ", errors \(errs)")")
+        }
+        wakeMiss = nil; wakeLoud = 0; wakeEnds = 0; wakeErrs = [:]
     }
 
     private func heardWhileWaiting(_ text: String) {
@@ -1242,7 +1257,7 @@ final class Voice {
             onText: { [weak self] text in guard let self, self.rec === mine else { return }; self.onText(text) },
             onDone: { [weak self] in
                 guard let self, self.rec === mine else { return }
-                if self.phase == .wake { self.recycleWake(uptime()) } else if self.phase == .finishing { self.finalize() }
+                if self.phase == .wake { self.wakeEnds += 1; self.recycleWake(uptime()) } else if self.phase == .finishing { self.finalize() }
             },
             onError: { [weak self] err in guard let self, self.rec === mine else { return }; self.onError(err) }
         )
@@ -1291,7 +1306,7 @@ final class Voice {
             let input = eng.inputNode
             if let dev, !InputDevice.use(dev, on: input) { log("couldn't switch to mic \(dev)"); continue }
             let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { continue }
+            guard InputDevice.canTap(input), format.sampleRate > 0, format.channelCount > 0 else { continue }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
             do {
                 eng.prepare()
@@ -1327,7 +1342,7 @@ final class Voice {
                 eng.stop()
                 _ = InputDevice.use(device, on: input)
                 let format = input.outputFormat(forBus: 0)
-                if format.sampleRate > 0, format.channelCount > 0 {
+                if InputDevice.canTap(input), format.sampleRate > 0, format.channelCount > 0 {
                     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
                     eng.prepare()
                     do {
@@ -1385,7 +1400,7 @@ final class Voice {
         let benign = ns.domain == "kAFAssistantErrorDomain" && [203, 216, 301, 1110].contains(ns.code)
         // Wake listening never bothers the user: start fresh, or rest a while after a real failure.
         if phase == .wake {
-            if benign { recycleWake(uptime()) } else { wakeLog("recognition: \(msg)"); stopWake(); wakeRetryAt = uptime() + 30 }
+            if benign { wakeErrs[ns.code, default: 0] += 1; recycleWake(uptime()) } else { wakeLog("recognition: \(msg)"); stopWake(); wakeRetryAt = uptime() + 30 }
             return
         }
         log("recognition: \(msg)")

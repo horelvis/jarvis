@@ -472,8 +472,10 @@
     const search = f.length > (ui.per.facts ?? 8) || q ? el('div', { className: 'find' }, el('span', { className: 'px field' },
       el('input', { type: 'search', id: 'find-facts', value: ui.q, placeholder: `Search ${f.length} memories`, 'aria-label': 'Search what I remember', autocomplete: 'off', spellcheck: false,
         on: { input: (e) => { ui.q = e.target.value; ui.pg.facts = 0; refreshFacts(); }, keydown: (e) => { if (e.key === 'Escape' && ui.q) { e.preventDefault(); e.stopPropagation(); e.target.value = ui.q = ''; refreshFacts(); } } } }))) : null;
+    // Engram memory (shown only when Engram is installed): what I learn is copied there, and I look there for notes.
+    const engram = state.engram?.available ? toggle('Engram memory', 'Shared with your coding agents. I write only my own notes and read your projects\'.', state.engram.on, () => act('engram'), 'engram') : null;
     return [
-      el('div', { className: 'group paged', role: 'tabpanel', id: 'mem-panel', 'aria-labelledby': 'tab-facts' }, search, box),
+      el('div', { className: 'group paged', role: 'tabpanel', id: 'mem-panel', 'aria-labelledby': 'tab-facts' }, engram, search, box),
       foot(f.length ? armed('Forget everything', `Forget all ${f.length}`, 'forget-all', 'forgetall:yes', `Forget all ${f.length} things I remember`) : null, nav, 'facts-foot'),
     ];
   }
@@ -785,7 +787,10 @@
     return [
       group('Voice mode', 'How I talk with you.', null,
         picks('Voice mode', [['classic', 'Classic'], ['live', 'Live']], state.voiceMode ?? 'classic', (x) => act(`voicemode_${x}`), 'voicemode',
-          { classic: 'I listen, think, then speak, one sentence at a time.', live: 'A hands-free Gemini Live call: talk over me any time.' })),
+          { classic: 'I listen, think, then speak, one sentence at a time.', live: 'A hands-free live call: talk over me any time.' })),
+      state.voiceMode === 'live' && state.liveProviders?.length > 1 ? group('Live provider', 'Who runs the live call.', null,
+        picks('Live provider', state.liveProviders.map((p) => [p.id, p.label]), state.liveProvider ?? 'gemini', (x) => act(`liveprovider_${x}`), 'liveprovider',
+          Object.fromEntries(state.liveProviders.map((p) => [p.id, `${p.key === 'gemini' ? 'Uses your Gemini key.' : `Uses your ${p.key === 'xai' ? 'xAI' : p.key} key from the Model page.`}${p.images ? '' : " Can't see your screen in a call."}`])))) : null,
       group('Spoken replies', 'Hear me as well as read me.', null,
         picks('Replies', [['text', 'Text only'], ['voice', 'Voice and text']], state.replies, (x) => {
           if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note(`Add a ${T} key to hear me talk.`); return; }

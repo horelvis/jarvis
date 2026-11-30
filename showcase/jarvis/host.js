@@ -494,6 +494,8 @@
   let liveHint = 'Live · Listening…', liveFresh = false, liveOn = false; // fresh: the bubble still says Connecting
   function onLive(m) {
     const a = getAgent();
+    // The mic level in a call: the voice bars, as Classic's helper level ('level') moves them.
+    if (m.level != null) { if (notchOn()) N().level(m.level); else listen?.level(m.level); return; }
     if (m.state) liveOn = m.state !== 'closed';
     if (m.turn) { liveFresh = false; if (!notchOn()) { listen?.close(); listen = null; } return; }
     if (m.state === 'closed') { liveFresh = false; listen?.close(); listen = null; if (notchOn() && !responding) N().close(); return; }

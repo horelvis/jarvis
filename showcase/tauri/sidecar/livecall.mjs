@@ -17,15 +17,26 @@ const ERRORS = {
   mic: "I can't use the microphone for the Live call. Switch to Classic?",
   mic_permission: "macOS isn't letting me use the microphone for the Live call. Turn on Jarvis in the Privacy settings I just opened, or switch to Classic.",
 };
-export const liveErrorText = (reason) => ERRORS[reason] ?? ERRORS.dropped;
+// Another provider (liveproviders.mjs card) names itself and where its key goes instead of Gemini.
+const OTHER_ERRORS = {
+  key: (p) => `Live mode with ${p.label} needs your ${p.keyFrom === 'xai' ? 'xAI' : p.keyFrom} key. Add it on the Model page in Settings, or switch to Classic.`,
+  quota: (p) => `${p.label} is out of quota for now. Switch to Classic to keep talking?`,
+  network: (p) => `I couldn't reach ${p.label}. Check the internet, or switch to Classic.`,
+};
+export const liveErrorText = (reason, provider = null) => (provider && provider.keyFrom !== 'gemini' && OTHER_ERRORS[reason]?.(provider)) || ERRORS[reason] || ERRORS.dropped;
 export const SWITCH_TO_CLASSIC = 'Switch to Classic';
 // ponytail: how long held draw marks wait for her voice before drawing anyway (a walkthrough step waiting for a click
 // gets no voice until after it). A guess: needs a calibration pass on a real call, with a real mic and speakers.
 export const DRAW_HOLD_MS = 5000;
-// ponytail: cutting in on her locally (story 10). Mic loudness (RMS, fraction of full scale) held this long while her
-// reply plays stops it before Gemini's `interrupted` arrives. A guess: needs a real-mic calibration pass by Eric (echo
-// cancellation leaves some of her own voice in; too low and she cuts herself off, too high and she talks over him).
-export const CUT_IN = { rms: 0.04, holdMs: 150 };
+// Cutting in on her locally (story 10): mic loudness (RMS, fraction of full scale) held `holdMs` while her reply plays
+// stops it before Gemini's `interrupted` arrives. Her own voice comes back through the speakers (echo cancellation
+// leaves some in): measured on a Mac mini with external speakers and a USB mic, a low level (~0.01) with peaks of
+// 0.05-0.065 lasting up to ~250 ms, while his cut-ins measured 0.16-0.23. Level alone can't tell a peak of hers from him
+// speaking softly; how long it lasts can. So `echo` follows the peaks of the mic under the bar while she talks
+// (falling by `decay` a second) and the bar is `over` times that, never less than `rms`. Above the bar, `loud` speech
+// cuts after `holdMs`; anything quieter has to last `slow` times as long. Frames above the bar wait (not sent to
+// Gemini) until that's decided: his, they go through as they were; her echo, they go as silence.
+export const CUT_IN = { rms: 0.04, holdMs: 150, slow: 3, over: 1.5, loud: 0.16, decay: 0.8 };
 // After a hang-up the wake word waits until her voice sent so far has had time to play, plus this long, so her goodbye
 // ("Very good, Jarvis signing off") can't open a new call.
 export const WAKE_SETTLE_MS = 1000;
@@ -50,7 +61,9 @@ const frameLevel = (data) => {
  * enough (MIN_LEARN_CHARS), and never when the app quits. onSave(messages, why): at every hang-up where something was
  * said, quitting included, first, to keep the transcript; what it returns is onEnd's third argument (the saved session).
  */
-export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onSave = () => null, onEnd = () => {}, holdMs = DRAW_HOLD_MS, cutIn = CUT_IN, now = Date.now }) {
+export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () => null, hangUpHint = '', newTurn = () => {}, log = () => {}, inkStarted = () => {}, onSave = () => null, onEnd = () => {}, holdMs = DRAW_HOLD_MS, cutIn: cutInOpt = CUT_IN, provider = () => null, now = Date.now }) {
+  // cutIn: CUT_IN, null (the provider decides turns itself), or a function giving either for the provider in use now.
+  const cutInNow = () => (typeof cutInOpt === 'function' ? cutInOpt() : cutInOpt);
   let brain = null, call = 0, capturing = false, opening = false;
   let ready = false, pending = []; // ready: the call is up; pending: crops waiting for it
   let turn = null; // her reply on screen: { shown, speech }
@@ -58,6 +71,15 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
   let speechId = null; // the reply audio playing now
   let playEnd = 0, wakeAfter = 0; // when her voice received so far ends playing; no wake opens a call before wakeAfter
   let cutId = null, loudMs = 0; // cutId: the reply he cut in on (its late audio is dropped); loudMs: how long he's been loud
+  let echo = 0; // the peak of her voice on the mic in this call (see CUT_IN)
+  let strongMs = 0, waiting = []; // how long he's been `loud`; frames above the bar not yet sent (see CUT_IN)
+  const silence = (data) => Buffer.alloc(Buffer.from(data, 'base64').length).toString('base64');
+  let barMs = 0, barPeak = 0; // the voice bars: the loudest frame of the last 50 ms of mic, sent while he talks
+  // Mic loudness for the bars, as Classic's helper level: 0 at -50 dB (a quiet room) to 1 at -10 dB (speaking up close).
+  const barLevel = (rms) => Math.round(Math.max(0, Math.min(1, (20 * Math.log10(Math.max(rms, 1e-6)) + 50) / 40)) * 100) / 100;
+  // The bar never goes above `loud`: speech that rises gradually would otherwise be learned as echo frame by frame and
+  // lift it out of his reach for the rest of her reply.
+  const cutLevel = (cutIn) => Math.min(cutIn?.loud ?? Infinity, Math.max(cutIn?.rms ?? 0, echo * (cutIn?.over ?? 1.5)));
   // draw in the call: its lines are said by her after the tool answers, so its overlay segments are held here (by
   // tool call id) and released when her voice after that answer starts. answered: the answer went out.
   const held = new Map(); // id → { segs: [ui message], answered, timer }
@@ -130,6 +152,8 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
         if (speechId === e.id) speechId = null;
         return;
       case 'interrupted':
+        // Gemini cut her (its own voice detection), not his cut-in here: logged to tell the two apart.
+        if (speechId) log('live_cut', { by: 'server', echo: +echo.toFixed(4) });
         turnDone('jarvis'); // her half-said reply
         flushDraws();
         ui({ kind: 'speech', stop: true });
@@ -201,7 +225,7 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
 
   async function fail(reason, message) {
     if (brain) { hangUp(reason); log('live_error', { reason, message: String(message ?? '').slice(0, 200) }); }
-    const yes = await ask({ placeholder: liveErrorText(reason), choices: [SWITCH_TO_CLASSIC, 'Not now'] });
+    const yes = await ask({ placeholder: liveErrorText(reason, provider()), choices: [SWITCH_TO_CLASSIC, 'Not now'] });
     if (yes) toClassic();
   }
 
@@ -235,14 +259,39 @@ export function createLiveCall({ makeBrain, ui, send, ask, toClassic, anim = () 
     fail,
     pcm(data) {
       if (!brain) return;
-      brain.pushAudio(data);
       const { rms, ms } = frameLevel(data);
+      const cutIn = cutInNow();
       stats.ms += ms; stats.sq += rms * rms * ms; stats.peak = Math.max(stats.peak, rms);
-      if (!speechId) { loudMs = 0; return; }
-      loudMs = rms >= cutIn.rms ? loudMs + ms : 0;
-      if (loudMs < cutIn.holdMs) return;
+      // A provider that decides turns with its own server voice detection (its card's localCutIn is false): no cut-in
+      // and no gating here, the mic goes as it is and its `interrupted` stops her. The bars move while she's quiet.
+      if (!cutIn && speechId) { brain.pushAudio(data); return; }
+      if (!speechId) {
+        // Her reply ended while frames waited: they may be his first words, so they go through.
+        for (const f of waiting.splice(0)) brain.pushAudio(f);
+        loudMs = 0; strongMs = 0; brain.pushAudio(data);
+        barPeak = Math.max(barPeak, rms); barMs += ms;
+        if (barMs >= 50) { ui({ kind: 'live', level: barLevel(barPeak) }); barMs = 0; barPeak = 0; }
+        return;
+      }
+      barMs = 0; barPeak = 0; // her voice moves the bars while she talks
+      const level = cutLevel(cutIn);
+      if (rms < level) {
+        // Her echo, not him: learn its peak, and send Gemini silence (the frames that waited too) so its own voice
+        // detection doesn't cut her either.
+        echo = Math.min((cutIn.loud ?? Infinity) / (cutIn.over ?? 1.5), Math.max(rms, echo * Math.pow(cutIn.decay ?? 0.8, ms / 1000)));
+        for (const f of waiting.splice(0)) brain.pushAudio(silence(f));
+        loudMs = 0; strongMs = 0;
+        brain.pushAudio(silence(data));
+        return;
+      }
+      loudMs += ms; strongMs = rms >= (cutIn.loud ?? Infinity) ? strongMs + ms : 0;
+      if (strongMs < cutIn.holdMs && loudMs < cutIn.holdMs * (cutIn.slow ?? 1)) { waiting.push(data); return; }
+      // He's talking: what waited, then this, as they were.
+      for (const f of waiting.splice(0)) brain.pushAudio(f);
+      brain.pushAudio(data);
       // He's talking over her: stop her now; Gemini's `interrupted` follows and ends the turn.
-      loudMs = 0; cutId = speechId; speechId = null;
+      log('live_cut', { by: 'local', rms: +rms.toFixed(4), echo: +echo.toFixed(4), level: +level.toFixed(4) });
+      loudMs = 0; strongMs = 0; cutId = speechId; speechId = null;
       ui({ kind: 'speech', stop: true });
     },
     pushImage(data, mimeType) { brain?.pushImage(data, mimeType); },

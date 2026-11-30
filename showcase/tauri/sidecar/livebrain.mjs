@@ -11,6 +11,7 @@
 import { resolveToolSchema } from '@kenkaiiii/gg-ai';
 import { unknownToolMessage } from '@kenkaiiii/gg-agent';
 import { createLive, val } from './live.mjs';
+import { LIVE_PROVIDERS, declarationsFor } from './liveproviders.mjs';
 import { SLOW_TOOLS } from './tools.mjs';
 
 export const LIVE_GUIDANCE = `You're in a live voice call: everything you say is heard out loud, the moment you say it, and they can cut in any time. Talk like on the phone: one to three short sentences, plain words, contractions. No markdown, lists, emoji, links, code, file paths, bracketed cues or tags like [happy]: they'd be read aloud. Name the site, file or app instead. Before anything slow (the web, a page, the screen, an app, a command), say a short beat like "On it, one sec." and keep talking with them while it runs. When a result comes back, tell them briefly. Never say you don't know something about them before looking it up with your tools (their second brain, if they have one). Reply in the language they're speaking and keep that one language for the whole call: never switch because a bit of audio was unclear or sounded foreign, only when they clearly switch themselves. If you're not sure, use English.`;
@@ -49,15 +50,23 @@ export const langLine = (code) => {
  * is named in the prompt. Native-audio Live models take their language from the conversation and the system
  * instruction (the Live API guide), so it isn't sent as speechConfig.languageCode.
  */
-export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speechLang = 'auto', ...liveOpts }) {
+// What a provider that can't take pictures (its card's images is false) hears instead of one.
+export const NO_IMAGES_TOOL = '(A picture came back too, but this Live call can\'t take pictures: answer from the text, and if they need you to look, suggest Gemini Live or Classic.)';
+export const NO_IMAGES_NOTE = '[They showed you part of their screen, but this Live call can\'t see pictures. Say so in one sentence and suggest Gemini Live or Classic for looking at the screen.]';
+
+/** provider: a card from liveproviders.mjs (Gemini when left out); adapters: its protocol's createLive, by name. */
+export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speechLang = 'auto', provider = LIVE_PROVIDERS.gemini, adapters = { gemini: createLive }, ...liveOpts }) {
+  const create = adapters[provider.adapter];
+  if (!create) throw new Error(`No Live adapter for ${provider.label ?? provider.id}.`);
   const running = new Map(); // call id → AbortController
   const held = []; // agent news waiting for a quiet moment
   const quiet = () => live.state === 'listening' && !running.size;
   const flush = () => { while (held.length && quiet()) live.pushNote(held.shift()); };
-  const live = createLive({
+  const live = create({
     ...liveOpts,
+    ...(provider.adapter === 'gemini' ? {} : { card: provider }),
     systemInstruction: () => `${val(system) ?? ''}\n\n${LIVE_GUIDANCE}${langLine(val(speechLang))}`,
-    tools: () => liveDeclarations(val(tools), slow),
+    tools: () => declarationsFor(provider, val(tools), slow),
     emit: (e) => {
       if (e.type === 'toolCall') return batch(e.calls);
       if (e.type === 'toolCancel') return e.ids.forEach((id) => running.get(id)?.abort());
@@ -93,8 +102,9 @@ export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speech
         const raw = await tool.execute(parse(tool, args), { signal: ac.signal, toolCallId: id });
         const content = typeof raw === 'string' ? raw : raw?.content ?? '';
         const parts = typeof content === 'string' ? [{ type: 'text', text: content }] : content;
-        for (const b of parts) if (b.type === 'image' && !ac.signal.aborted) live.pushImage(b.data, b.mediaType);
-        const text = parts.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+        const pictures = parts.filter((b) => b.type === 'image');
+        if (provider.images) for (const b of pictures) if (!ac.signal.aborted) live.pushImage(b.data, b.mediaType);
+        const text = [...parts.filter((b) => b.type === 'text').map((b) => b.text), ...(!provider.images && pictures.length ? [NO_IMAGES_TOOL] : [])].join('\n');
         response = { output: text };
         ok = true;
       } catch (err) {
@@ -122,6 +132,6 @@ export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speech
     /** A background agent's news (newsDesk's enqueue text): into the call now if quiet, else at the next quiet moment. */
     news(text) { held.push(String(text)); flush(); },
     pushAudio: (pcm) => live.pushAudio(pcm),
-    pushImage: (data, mimeType) => live.pushImage(data, mimeType),
+    pushImage: (data, mimeType) => (provider.images ? live.pushImage(data, mimeType) : live.pushNote(NO_IMAGES_NOTE)),
   };
 }

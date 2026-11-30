@@ -8,7 +8,7 @@ const noop = () => {};
 const calls = [];
 const el = () => new Proxy({ style: {}, setAttribute: noop, addEventListener: noop, focus: noop, blur: noop }, { get: (t, k) => (k in t ? t[k] : noop) });
 const bubbles = [], ticks = [];
-const bubble = (kind, opts) => { const h = { kind, opts, text: '', closed: false, busy: false, set(t) { h.text = t; return h; }, processing() { h.busy = true; return h; }, close() { h.closed = true; }, end() { h.closed = true; }, append() {}, focus() {}, get open() { return !h.closed; } }; bubbles.push(h); return h; };
+const bubble = (kind, opts) => { const h = { kind, opts, text: '', closed: false, busy: false, set(t) { h.text = t; return h; }, processing() { h.busy = true; return h; }, levels: [], level(v) { h.levels.push(v); return h; }, close() { h.closed = true; }, end() { h.closed = true; }, append() {}, focus() {}, get open() { return !h.closed; } }; bubbles.push(h); return h; };
 const agent = { visible: true, pos: { x: 0, y: 0, r: 10 }, hide: noop, setAuto: noop, show: () => false, act: noop, working: noop, hush: noop, typing: () => false,
   listen: (o) => bubble('listen', o), prompt: (o) => bubble('prompt', o), say: (_, o) => bubble('say', o), think: () => bubble('think') };
 const window = {
@@ -85,5 +85,15 @@ assert.ok(bubbles.filter((b) => b.kind === 'listen').every((b) => b.closed), 'ha
   host({ kind: 'esc' });
   assert.deepEqual(sent().at(-1), { type: 'menu', id: 'stop', via: 'esc' });
   assert.ok(!sent().slice(-1).some((m) => m.type === 'live_hangup'));
+}
+{ // The mic level in a Live call moves the listening bubble's voice bars, as Classic's helper level does.
+  host({ kind: 'live', state: 'connecting', hint: 'Live · Connecting…' });
+  host({ kind: 'live', state: 'listening', hint: 'Live · Listening…' });
+  const b = bubbles.at(-1);
+  host({ kind: 'live', level: 0.6 });
+  host({ kind: 'live', level: 0.1 });
+  assert.deepEqual(b.levels, [0.6, 0.1], 'the bars follow the mic');
+  assert.ok(!b.closed, 'a level leaves the bubble open');
+  host({ kind: 'live', state: 'closed' });
 }
 console.log('host live tests: passed');

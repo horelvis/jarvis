@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Jarvis one-line installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/EricTechPro/jarvis/main/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/horelvis/jarvis/main/get.sh | bash
 #
 # macOS: downloads the latest release's DMG for this Mac's chip, puts Jarvis.app in /Applications (or
 # ~/Applications when /Applications isn't writable) and opens it. Files curl downloads carry no Gatekeeper
 # quarantine flag, so the unsigned build opens without the "damaged" warning.
 # Linux (beta, x86_64): puts the AppImage in ~/Applications, adds a menu entry and starts it.
+# Before installing, the download's SHA-256 is checked against the <file>.sha256 published beside it; no checksum
+# file, or one that doesn't match, stops the install.
 #
 # Options:
 #   --version <tag>   install that release (for example v0.2.0) instead of the latest
@@ -15,7 +17,7 @@
 #
 # Environment:
 #   JARVIS_VERSION    same as --version
-#   JARVIS_REPO       GitHub owner/repo to download from (default EricTechPro/jarvis)
+#   JARVIS_REPO       GitHub owner/repo to download from (default horelvis/jarvis)
 #   JARVIS_URL        exact file URL to install instead (file:// works; used for testing)
 #   JARVIS_APP_DIR    folder to install into (default /Applications on macOS, ~/Applications on Linux)
 #
@@ -39,6 +41,23 @@ asset_for() {
     Linux-x86_64) echo "Jarvis-linux-x64.AppImage" ;;
     *) return 1 ;;
   esac
+}
+
+# The download's SHA-256 against <file>.sha256, which release.yml publishes beside every installer ("<hex>  <name>").
+# No checksum file, or a mismatch, stops here, before anything is installed.
+verify() {
+  local file="$1" url="$2" tmp="$3" want got
+  curl -fsSL "$url.sha256" -o "$tmp/sum" 2>/dev/null \
+    || die "no checksum was published for $url, so the download can't be checked. Nothing was installed." 1
+  want="$(awk 'NR==1 { print tolower($1) }' "$tmp/sum")"
+  if have shasum; then got="$(shasum -a 256 "$file" | awk '{ print tolower($1) }')"
+  elif have sha256sum; then got="$(sha256sum "$file" | awk '{ print tolower($1) }')"
+  else die "shasum or sha256sum is needed to check the download." 69
+  fi
+  if [ "${#want}" -ne 64 ] || [ "$want" != "$got" ]; then
+    die "the download's checksum doesn't match the one published with it, so it wasn't installed. Try again later." 1
+  fi
+  say "-> checksum OK"
 }
 
 install_macos() {
@@ -119,7 +138,7 @@ EOF
 
 main() {
   local version="${JARVIS_VERSION:-}" open=1
-  local repo="${JARVIS_REPO:-EricTechPro/jarvis}"
+  local repo="${JARVIS_REPO:-horelvis/jarvis}"
 
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -163,6 +182,7 @@ main() {
   say "-> downloading $url"
   curl -fL --progress-bar "$url" -o "$tmp/$name" \
     || die "download failed: $url. Check your internet connection, or that the release exists." 1
+  verify "$tmp/$name" "$url" "$tmp"
 
   if [ "$os" = Darwin ]; then install_macos "$tmp/$name" "$tmp" "$open"
   else install_linux "$tmp/$name" "$open"

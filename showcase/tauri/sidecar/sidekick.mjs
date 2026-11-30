@@ -37,7 +37,7 @@ import { CHECK_MS, DEFAULT_DISTRACTIONS, check as focusCheck, parseDistractions,
 import { saveCardImage } from './cardimage.mjs';
 import { cleanWakeName, wakeName } from './wakename.mjs';
 import { DEFAULT_LIVE_MODEL, DEFAULT_VOICE_MODE, liveVoiceOf, setLiveVoice, setVoiceMode, voiceModeOf } from './voicemode.mjs';
-import { cancelHighlightOpen, createLiveCall, learnPendingCalls, lookAtArea, MIN_LEARN_CHARS, openForHighlight } from './livecall.mjs';
+import { CUT_IN, cancelHighlightOpen, createLiveCall, learnPendingCalls, lookAtArea, MIN_LEARN_CHARS, openForHighlight } from './livecall.mjs';
 import { listenThenAsk } from './areaask.mjs';
 import { KEY_NAME as SYNC_KEY, MIN_PASSPHRASE, checkFolder, folderReady, merge as syncMerge, newDevice, prepareFolder, readRemotes, suggestFolders, tooMuchGone, writeOwn } from './sync.mjs';
 import { EMOTES, EchoFilter, ReplyStream, ThoughtFilter } from './reply.mjs';
@@ -69,10 +69,14 @@ import { aboutJarvis } from './about.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
 import { createLiveBrain } from './livebrain.mjs';
+import { LIVE_PROVIDERS, liveProviderOf } from './liveproviders.mjs';
+import { createLive } from './live.mjs';
+import { createRealtimeLive } from './realtime.mjs';
 import { guardTools } from './loopguard.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
+import { createEngram, findEngram, recallText } from './engram.mjs';
 import { z } from 'zod';
 
 console.log = console.info = (...a) => console.error(...a);
@@ -102,7 +106,7 @@ const say = (text, mood) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({
 const sayOut = say;
 
 const VERSION = process.env.JARVIS_VERSION || '0.0.0';
-const UPDATE_REPO = 'EricTechPro/jarvis';
+const UPDATE_REPO = 'horelvis/jarvis';
 const HOME = os.homedir();
 // The default second brain's folder name, "<First> OS" (EricTech OS on Eric's Mac), read once.
 const BRAIN_NAME = brainName(accountNames({ user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }));
@@ -150,6 +154,7 @@ const DEFAULTS = {
   voiceMode: DEFAULT_VOICE_MODE, // how I talk: 'classic' (speech to text, the brain, text to speech) or 'live' (a Gemini Live call)
   liveVoice: null, // the Gemini Live voice (a prebuilt one); null follows the look's Gemini voice
   liveModel: DEFAULT_LIVE_MODEL, // the Gemini Live model
+  liveProvider: 'gemini', // who runs a Live call (liveproviders.mjs): Gemini Live, or Grok Voice on the xAI key
   replies: 'text', // 'voice': spoken (with Fish Audio or Gemini) as well as shown
   speechLang: 'auto', // the language talking is recognised in (macOS): 'auto' follows the Mac's language list, or a locale like 'ar-SA'
   tts: 'fish', // which one speaks: 'fish' (Fish Audio), 'gemini' or 'voicestudio' (the VoiceStudio app on this computer)
@@ -158,6 +163,7 @@ const DEFAULTS = {
   fishModel: FISH_CHOICES[0].id, // Drama 3 (most expressive) or S2.1 Pro (natural pace, cheaper)
   geminiVoices: {}, // look → the Gemini voice it speaks in, where picked in the setup guide or the panel (else GEMINI_LOOK_VOICES)
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
+  engram: null, // Engram memory (engram.mjs): null follows whether the engram binary is found, false = off, true = on
 };
 const LINUX = process.platform === 'linux';
 // Linux: "x11" or "wayland" (the app says which). Wayland keeps apps from seeing the pointer over other apps and
@@ -896,7 +902,7 @@ ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voic
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Jarvis app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
 ${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${facts.length} most relevant of ${total})` : ''}:\n${facts.map((f) => `- ${f.id}: ${f.text}`).join('\n')}` : `You don't know anything lasting about ${userName} yet.`}${working ? `\n${working}` : ''}${scheduled ? `\nScheduled jobs (update_job changes them):\n${scheduled}` : ''}${learned ? `\nSkills you've learned (use_skill reads the steps):\n${learned}` : ''}`;
-  return { turn, memory };
+  return { turn, memory, engram: live ? '' : engramNow };
 };
 // Lite mode (#73, lite.mjs): a lighter agent for small and local models.
 const litePrompt = () => liteSystem({ name: lookName(), body: LOOK_BODY[config.look] ?? LOOK_BODY.jarvis, style: LOOK_STYLE[config.look], user: userName, version: VERSION, panel: PANEL, voice: VOICE_ON() });
@@ -919,19 +925,23 @@ function withLive(msgs) {
     : m.content.map((p, j) => (j === 0 && p.type === 'text' ? { ...p, text: stripLive(p.text) } : p)));
   const keyOf = (c) => textOf(c).slice(0, 300);
   // The memory section the model sees as newest, from the messages still in this (fitted) history.
-  let carried = null;
+  let carried = null, carriedE = null; // and the Engram section likewise
   for (let i = last - 1; i >= 0 && !carried; i--) if (msgs[i].role === 'user') carried = liveBlocks.get(keyOf(cleanOf(msgs[i])))?.sig ?? null;
+  for (let i = last - 1; i >= 0 && !carriedE; i--) if (msgs[i].role === 'user') carriedE = liveBlocks.get(keyOf(cleanOf(msgs[i])))?.esig ?? null;
   return msgs.map((m, i) => {
     if (m.role !== 'user') return m;
     const clean = cleanOf(m), key = keyOf(clean);
     if (i !== last && !liveBlocks.has(key)) return clean === m.content ? m : { ...m, content: clean };
     const had = liveBlocks.get(key);
     // Made fresh unless already made; remade if the older copy it relied on has been trimmed away since.
-    if (i === last && (!had || (had.sig === null && had.relies !== carried))) {
+    if (i === last && (!had || (had.sig === null && had.relies !== carried) || (had.erelies && had.erelies !== carriedE))) {
       const live = livePrompt(textOf(clean)), sig = sigOf(live.memory), send = sig !== carried;
       const memory = send ? `\nMemory #${sig} (only sent again when it changes; the newest memory section is current):\n${live.memory}` : '';
-      liveBlocks.set(key, { block: `${LIVE_OPEN}\n${live.turn}${memory}\n${LIVE_CLOSE}\n\n`, sig: send ? sig : null, relies: send ? null : carried });
-      logLine('live', { memory: send ? sig : null, chars: live.turn.length + memory.length });
+      // Engram's notes for this request (none: no section), not sent again while they're the same.
+      const esig = live.engram ? sigOf(live.engram) : null, esend = !!esig && esig !== carriedE;
+      const notes = esend ? `\n${live.engram}` : '';
+      liveBlocks.set(key, { block: `${LIVE_OPEN}\n${live.turn}${memory}${notes}\n${LIVE_CLOSE}\n\n`, sig: send ? sig : null, relies: send ? null : carried, esig: esend ? esig : null, erelies: esig && !esend ? esig : null });
+      logLine('live', { memory: send ? sig : null, engram: esend ? esig : null, chars: live.turn.length + memory.length + notes.length });
     }
     const block = liveBlocks.get(key).block;
     if (typeof clean === 'string') return { ...m, content: block + clean };
@@ -1238,13 +1248,35 @@ function applyPendingFold() {
 async function sideRoute() {
   return { provider: config.provider, model: config.model, cc: await claudeCodeRoute(), credsFor: (m) => credsFor(config.provider, m), cwd: WORKDIR, chatThinking: CHAT_THINKING };
 }
+// ---------- Engram (engram.mjs) ----------
+// What Jarvis learns is mirrored into Engram, in its own project (memory.json stays the source of truth), and notes
+// from Engram that may help are recalled into Classic requests. On by default when the engram binary is found.
+const ENGRAM_BIN = findEngram();
+const engram = ENGRAM_BIN ? createEngram({ bin: ENGRAM_BIN, log: (d) => logLine('engram', d) }) : null;
+const engramOn = () => !!engram && config.engram !== false;
+// Makes Engram match memory.json (new facts saved, forgotten ones deleted), in the background. Called after every
+// change to the facts, and after each request (the forget_fact tool changes them without telling anyone).
+const mirrorSoon = () => { if (engramOn()) engram.sync(listFacts).catch(() => {}); };
+// The first pass also copies the facts saved before Engram was there (once).
+if (engramOn()) setTimeout(mirrorSoon, 10_000).unref?.();
+// Recall for a Classic request: started as the request gets ready, and waited for at most RECALL_WAIT_MS before the
+// model call. '' when off, nothing found or too slow: the request goes on exactly as without Engram.
+const RECALL_WAIT_MS = 1_800;
+let engramNow = ''; // this request's section (recallText), put in the live block by livePrompt
+function recallFor(text, { skip = false } = {}) {
+  if (!engramOn() || skip) return Promise.resolve('');
+  const found = engram.recall(text, { ownFacts: listFacts().map((f) => f.text) }).then(recallText, () => '');
+  let timer;
+  const late = new Promise((res) => { timer = setTimeout(() => { logLine('engram', { recallLate: RECALL_WAIT_MS }); res(''); }, RECALL_WAIT_MS); });
+  return Promise.race([found, late]).finally(() => clearTimeout(timer));
+}
 async function learnFacts(facts) {
   const added = [];
   for (const f of facts) {
     if (f.replaces) await forgetFact(f.replaces);
     added.push(await addFact(f.text));
   }
-  if (added.length) menu();
+  if (added.length) { mirrorSoon(); menu(); }
   return added;
 }
 // s: a Classic session, or a Live call's { id: 'live', messages } (livecall's onEnd). One pass at a time
@@ -1451,11 +1483,24 @@ const stir = desk.stir;
 // A call starts with what was said lately (Live or Classic, the last 24 h), so it picks up the thread; read per connect.
 const liveRecap = () => { try { return recapText(recentTurns({ since: Date.now() - 864e5, clean: stripNote }), userName); } catch (e) { console.error('[live] recap', e?.message); return ''; } };
 const liveSystem = () => { const l = livePrompt('', { live: true }); const recap = liveRecap(); return `${system()}\n\n${l.turn}\n${l.memory}${recap ? `\n\n${recap}` : ''}`; };
+// A Live call's brain on the provider picked on the Speaking page (liveproviders.mjs). Gemini keeps its own key lookup,
+// model and the look's voice; another provider uses its sign-in key from the Model page and its card's model and voice.
+async function liveBrainFor(emit) {
+  const card = liveProviderOf(config);
+  const key = card.keyFrom === 'gemini' ? (await voiceKey('gemini').catch(() => [null]))[0]
+    : await auth.resolveApiKey(card.keyFrom).then((c) => c?.accessToken || null).catch(() => null);
+  const gemini = card.adapter === 'gemini';
+  return createLiveBrain({
+    emit, key, tools, system: liveSystem, speechLang: speechLangId, provider: card, adapters: { gemini: createLive, realtime: createRealtimeLive },
+    model: gemini ? config.liveModel || DEFAULT_LIVE_MODEL : card.defaultModel, voice: gemini ? liveVoiceOf(config, geminiVoice()) : card.defaultVoice,
+    ...(gemini || speechLangId() === 'auto' ? {} : { languageHint: speechLangId() }),
+  });
+}
 const liveCall = createLiveCall({
-  makeBrain: async (emit) => {
-    const [key] = await voiceKey('gemini').catch(() => [null]);
-    return createLiveBrain({ emit, key, model: config.liveModel || DEFAULT_LIVE_MODEL, voice: liveVoiceOf(config, geminiVoice()), tools, system: liveSystem, speechLang: speechLangId });
-  },
+  makeBrain: liveBrainFor,
+  // Jarvis's own cut-in runs only for a provider that doesn't decide turns itself (its card's localCutIn).
+  cutIn: () => (liveProviderOf(config).localCutIn ? CUT_IN : null),
+  provider: () => liveProviderOf(config),
   ui, send, ask, anim: (name) => anim(name),
   toClassic: () => switchVoiceMode('classic'),
   hangUpHint: () => (HOTKEYS_OK ? `tap ${talkWords()} or Esc to hang up` : ''),
@@ -1536,6 +1581,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       if (beatText.length > 40 || /\n/.test(beatText)) releaseBeat(false); // too long to be a beat
     });
     const turn = startRequest();
+    // Engram's notes for this request, looked up while the rest gets ready (system lines and news aren't theirs).
+    const recalled = recallFor(text, { skip: !!(intro || news || String(text).startsWith('(')) });
     logLine('request', { turn, model: config.model, chars: text.length, image: !!image, session: session?.id });
     const use = { t: Date.now(), model: config.model, calls: 0, tools: 0, in: 0, cacheRead: 0, cacheWrite: 0, out: 0 };
     const learn = { ok: 0, bad: 0, saved: false }; // for the skill pass: tools that worked, ones that failed
@@ -1575,6 +1622,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       if (hold != null) { hold += t; return; }
       reply.push(t); if (fresh) { lastReply = ''; fresh = false; } lastReply += t;
     };
+    engramNow = await recalled;
     const ctl = controller;
     watch = stallWatch(STALL_MS, () => { stalled = true; logLine('stalled', { turn, ms: Date.now() - use.t }); ctl.abort(); });
     for await (const e of agentEvents(agent.prompt(content))) {
@@ -1686,6 +1734,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     // CapCut") on every later request, with their own tags queued behind it.
     for (const id of activity.stopped()) ui({ kind: 'agent', e: { type: 'tool_end', id, isError: true } });
     syncSession();
+    mirrorSoon();
     // This request's turns, once they're in the session: the skill pass may learn from them (after their next message).
     if (learnAfter && session) { const from = session.messages.findLastIndex((m) => m.role === 'user'); if (from >= 0) queueLearn(session.messages.slice(from), [...skillsUsed]); }
     if (stalled) agent = null; // the next request starts on a fresh connection, from the saved conversation
@@ -2127,6 +2176,7 @@ async function syncPass() {
       await fs.copyFile(path.join(STORE_DIR, 'memory.json'), path.join(STORE_DIR, 'memory.before-sync.json')).catch(() => {});
       if (!(await applySynced(r, snap.basis))) { syncSoon(); return; } // changed here meanwhile: merge again shortly
       logLine('sync', { applied: true, commitments: r.commitments.length, facts: r.facts.length });
+      mirrorSoon(); // facts added or deleted on another computer
       menu(); scheduleReminders();
     }
     await writeJson(SYNC_STATE, r.state);
@@ -2363,7 +2413,7 @@ function panelState() {
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? DEFAULT_LOOK, looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
     size: sizeNow(), sizes: SIZES,
-    voiceMode: voiceModeOf(config), replies: VOICE_ON() ? 'voice' : 'text', tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
+    voiceMode: voiceModeOf(config), liveProvider: liveProviderOf(config).id, liveProviders: Object.values(LIVE_PROVIDERS).map((p) => ({ id: p.id, label: p.label, key: p.keyFrom, images: p.images })), replies: VOICE_ON() ? 'voice' : 'text', tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
@@ -2374,7 +2424,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, actions: !!config.allowActions, skipAllow: !!config.skipAllow, hands: HANDS_OK ? { level: handsLevel(), always: config.handsAlways ?? [] } : null, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, actions: !!config.allowActions, skipAllow: !!config.skipAllow, hands: HANDS_OK ? { level: handsLevel(), always: config.handsAlways ?? [] } : null, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, engram: { available: !!engram, on: engramOn() }, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -2543,14 +2593,14 @@ async function onMenu(id, via) {
     endIntro();
     freshSession('new'); menu();
     say('Fresh start. What are we doing?', 'happy');
-  } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); menu(); }
+  } else if (id.startsWith('forget:')) { await forgetFact(id.slice(7)); mirrorSoon(); menu(); }
   else if (id === 'panel') send({ type: 'panel_show' });
   else if (id === 'quit') send({ type: 'quit' });
   // The panel asks first in its own words, so this one doesn't ask again.
-  else if (id === 'forgetall:yes') { const n = await clearFacts(); menu(); panelNote(`Forgot ${n} thing${n === 1 ? '' : 's'}.`); }
+  else if (id === 'forgetall:yes') { const n = await clearFacts(); mirrorSoon(); menu(); panelNote(`Forgot ${n} thing${n === 1 ? '' : 's'}.`); }
   else if (id === 'forgetall') {
     const ok = await ask({ placeholder: 'Type FORGET to erase everything I remember' });
-    if (ok?.trim().toUpperCase() === 'FORGET') { const n = await clearFacts(); menu(); say(`Done. I forgot ${n} thing${n === 1 ? '' : 's'} about you.`, 'concerned'); }
+    if (ok?.trim().toUpperCase() === 'FORGET') { const n = await clearFacts(); mirrorSoon(); menu(); say(`Done. I forgot ${n} thing${n === 1 ? '' : 's'} about you.`, 'concerned'); }
   } else if (id.startsWith('done:') || id.startsWith('drop:')) {
     const done = id.startsWith('done:');
     updateCommitment(id.slice(5), { status: done ? 'done' : 'dropped' }).then((c) => {
@@ -2624,6 +2674,7 @@ async function onMenu(id, via) {
   else if (id.startsWith('size:') && SIZES.some(([s]) => s === id.slice(5))) { config.size = id.slice(5); saveConfig(); ui({ kind: 'size', size: config.size }); menu(); }
   else if (id.startsWith('look:')) setLook(id.slice(5));
   else if (/^voicemode_(classic|live)$/.test(id)) switchVoiceMode(id.slice(10));
+  else if (id.startsWith('liveprovider_') && LIVE_PROVIDERS[id.slice(13)]) { if (liveCall.open) liveCall.hangUp?.(); config.liveProvider = id.slice(13); saveConfig(); menu(); }
   else if (id === 'replies:text') setReplies('text');
   else if (id === 'replies:voice') setReplies('voice');
   else if (id.startsWith('fishmodel:') && FISH_CHOICES.some((c) => c.id === id.slice(10))) {
@@ -2671,6 +2722,7 @@ async function onMenu(id, via) {
     menu();
   }
   else if (id === 'askconnect') await typeToAsk({ value: 'Connect my ' });
+  else if (id === 'engram') { if (!engram) return; config.engram = !engramOn(); saveConfig(); mirrorSoon(); logLine('engram', { on: engramOn() }); menu(); }
   else if (id === 'learnskills') { config.learnSkills = config.learnSkills === false; saveConfig(); if (!config.learnSkills) dropLearn(); menu(); }
   else if (id === 'morningbrief') { config.morningBrief = !config.morningBrief; saveConfig(); menu(); }
   else if (id === 'brieftodoist' && HANDS_OK) { config.briefTodoist = !config.briefTodoist; saveConfig(); menu(); }
@@ -2964,7 +3016,7 @@ async function onGuide(m) {
   else if (m.type === 'chat_start') startIntro();
   else if (m.type === 'chat_answer' && typeof m.text === 'string') introAnswer(m.text.trim().slice(0, 2000));
   else if (m.type === 'chat_skip') { endIntro(); config.introDone = true; saveConfig(); menu(); }
-  else if (m.type === 'chat_forget' && typeof m.id === 'string') { await forgetFact(m.id); ob({ kind: 'chat_facts', facts: introFacts() }); menu(); }
+  else if (m.type === 'chat_forget' && typeof m.id === 'string') { await forgetFact(m.id); mirrorSoon(); ob({ kind: 'chat_facts', facts: introFacts() }); menu(); }
   else if (m.type === 'ob_voicemode') { switchVoiceMode(m.mode); obState(); } // Classic or Live, picked on step 2
   else if (m.type === 'ob_step') { config.onboardStep = Math.max(0, Math.min(9, m.step | 0)); saveConfig(); } // 0 to 9: the guide's ten steps
   // Voice needs a working key first: without one, the guide asks for it (ob_fishkey or ob_geminikey) instead.
