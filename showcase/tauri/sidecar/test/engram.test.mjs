@@ -258,8 +258,9 @@ assert.deepEqual(keywords('¿Qué café me gusta por la mañana?'), ['mañana', 
 }
 
 // ---- wiring in the sidecar and the panel (source checks, like prompt.test.mjs) ----
-const side = fs.readFileSync(fileURLToPath(new URL('../sidekick.mjs', import.meta.url)), 'utf8');
-const panel = fs.readFileSync(fileURLToPath(new URL('../../../panel/panel.js', import.meta.url)), 'utf8');
+// Line ends as \n whatever the checkout uses (Windows checks out \r\n), so the line-spanning checks below hold there too.
+const side = fs.readFileSync(fileURLToPath(new URL('../sidekick.mjs', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+const panel = fs.readFileSync(fileURLToPath(new URL('../../../panel/panel.js', import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
 assert.match(side, /from '\.\/engram\.mjs'/, 'the sidecar uses engram.mjs');
 assert.match(side, /\n  engram: null, \/\/ /, 'the setting: null follows whether engram is found');
 assert.match(side, /const engramOn = \(\) => !!engram && config\.engram !== false;/, 'on by default when found, off when turned off');
