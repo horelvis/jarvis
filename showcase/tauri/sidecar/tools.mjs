@@ -549,8 +549,12 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // An act plan at the user's level for protected apps (handsgate.mjs): the helper is told which of them it may act
   // in. At Confirm, a refusal asks: once, this session or always (onGrant keeps the last two), and the plan runs again
   // with the app allowed, unless steps of it already ran (then the model hears what ran and runs the rest).
+  // onceNext: an app allowed once after steps already ran, for the follow-up plan that runs the rest (only that one).
+  let onceNext = null;
   async function gatedAct(plan, ctx) {
-    const policy = handsPolicy() ?? {}, allow = allowList(policy);
+    const policy = handsPolicy() ?? {}, once = policy.level === 'confirm' ? onceNext : null;
+    onceNext = null;
+    const allow = [...new Set([...allowList(policy), ...(once ? [once] : [])])];
     const p = allow.length ? { ...plan, allow } : plan;
     try { return await runAct(p, ctx); } catch (err) {
       const app = err?.handsOff;
@@ -558,7 +562,11 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       const scope = skipAllow() ? 'once' : grantFrom(await ask({ placeholder: `Let me type and click in ${app.name}? It's a protected app: it can run commands or holds passwords.`, choices: GRANT_CHOICES(app.name) }, ctx?.signal));
       if (!scope) throw err;
       if (scope !== 'once') onGrant(app.id, app.name, scope);
-      if (err.done?.length) throw Object.assign(new Error(`${app.name} came to the front partway, and ${userName} has now allowed it (${scope === 'once' ? 'just this once' : scope === 'session' ? 'for this session' : 'always'}). Done before it stopped: ${err.done.join(', ')}. Run only the remaining steps again.`), { partial: true, done: err.done });
+      // Steps already ran (done, or partial: a click read off the screen after them): not run again whole.
+      if (err.done?.length || err.partial) {
+        if (scope === 'once') onceNext = app.id;
+        throw Object.assign(new Error(`${app.name} came up partway, and ${userName} has now allowed it (${scope === 'once' ? 'just this once: for your next act_in_app' : scope === 'session' ? 'for this session' : 'always'}).${err.done?.length ? ` Done before it stopped: ${err.done.join(', ')}.` : ''} Run only the remaining steps again.`), { partial: true, ...(err.done ? { done: err.done } : {}) });
+      }
       return runAct({ ...p, allow: [...new Set([...(p.allow ?? []), app.id])] }, ctx);
     }
   }

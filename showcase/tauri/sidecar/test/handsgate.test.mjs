@@ -30,10 +30,14 @@ let o = { ok: true, window: win };
 if (a[0] === 'act') {
   const p = JSON.parse(a[1]), ok = (p.allow ?? []).some((x) => x === '*' || x === 'com.apple.Terminal');
   const handsOff = { id: 'com.apple.Terminal', name: 'Terminal' };
-  if (ok) o = { ok: true, done: p.steps.map((s) => s.do), window: win };
+  // OcrApp: the helper finds no "Foo" (a canvas page); the click read off the screen then lands on Terminal.
+  if (p.app === 'OcrApp' && p.steps.some((s) => s.do === 'click_text')) o = { ok: false, error: 'Step 2: no visible text "Foo" in the window.', done: ['type'] };
+  else if (ok) o = { ok: true, done: p.steps.map((s) => s.do), window: win };
+  else if (p.steps[0]?.do === 'click_at') o = { ok: false, error: 'Blocked for safety: that spot is on Terminal, and I never click in it.', done: [], handsOff };
   else if (p.app === 'MidTerm') o = { ok: false, error: 'Blocked for safety: Terminal came to the front, and I never type or click in it.', done: ['click'], handsOff };
   else o = { ok: false, error: 'Blocked for safety: I can point at things in Terminal, but I never type or click in it. Show the user where to click instead.', handsOff };
 }
+if (a[0] === 'ocr-find') o = { ok: true, matches: [{ text: 'Foo', bounds: [10, 10, 20, 10] }] };
 console.log(JSON.stringify(o));
 `);
 process.env.JARVIS_HANDS = fake;
@@ -111,6 +115,28 @@ for (const answer of [null, 'choice:3']) {
   assert.equal(calls().length, 1, 'steps that ran are not repeated');
   assert.deepEqual(s.granted, [['com.apple.Terminal', 'Terminal', 'session']]);
 }
+// Allow once partway: the model is told to run the rest, and that next plan has the app allowed, without a second ask.
+{
+  reset();
+  const s = setup('confirm', ['yes']);
+  await assert.rejects(s.act('MidTerm'), /just this once/);
+  assert.match(await s.act(), /In Terminal/);
+  assert.equal(s.asked.length, 1, 'the once answer covers the follow-up plan');
+  assert.deepEqual(calls().map((p) => p.allow ?? []), [[], ['com.apple.Terminal']]);
+  await assert.rejects(s.act(), /Blocked for safety/, 'and only that plan');
+  assert.equal(s.asked.length, 2);
+}
+// A refusal in the click read off the screen (OCR fallback), after steps ran: never runs the plan again whole.
+{
+  reset();
+  const s = setup('confirm', ['yes']);
+  const { tools } = createTools({ allowActions: () => true, skipAllow: () => false, ui: () => {}, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test', ask: async () => 'yes', handsPolicy: () => ({ level: 'confirm' }) });
+  await assert.rejects(tools.find((t) => t.name === 'act_in_app').execute({ target: 'OcrApp', steps: [{ do: 'type', text: 'rm' }, { do: 'click_text', text: 'Foo' }] }, ctx), (e) => e.partial === true && /Run only the remaining steps/.test(e.message));
+  assert.equal(calls().filter((p) => p.steps.some((x) => x.do === 'type')).length, 1, '"rm" typed once, not again');
+  void s;
+}
+// A "*" kept in the session or always list by hand never turns Ask first into Allowed.
+assert.deepEqual(allowList({ level: 'confirm', session: ['*'], always: ['*', 'com.apple.Terminal'] }), ['com.apple.Terminal']);
 // Skip Allow prompts (on with file edits and commands): allowed once without asking, as other confirmations are.
 {
   reset();

@@ -22,9 +22,9 @@ export function grantFrom(answer) {
 }
 
 /** The app ids an act plan may act in: none at Strict (or an unknown level), the session's and the always-allowed
- *  ones at Confirm, every app ("*") at Free. */
+ *  ones at Confirm, every app ("*") at Free. A "*" kept as a grant (a hand-edited config) is not every app. */
 export function allowList({ level, session = [], always = [] } = {}) {
   if (level === 'free') return ['*'];
-  if (level === 'confirm') return [...new Set([...session, ...always])];
+  if (level === 'confirm') return [...new Set([...session, ...always])].filter((id) => id && id !== '*');
   return [];
 }
