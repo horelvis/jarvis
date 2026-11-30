@@ -8,9 +8,9 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../src-
 const swift = fs.readFileSync(path.join(root, 'hands/main.swift'), 'utf8');
 const rust = fs.readFileSync(path.join(root, 'hands-win/src/logic.rs'), 'utf8');
 
-// macOS: "bundle.id": "Name" pairs inside HANDS_OFF, plus names returned for whole bundle-id families.
+// macOS: "bundle.id": "Name" pairs inside HANDS_OFF, plus names given to whole bundle-id families (com.jetbrains.*).
 const swiftList = swift.slice(swift.indexOf('let HANDS_OFF'), swift.indexOf('// ---------- permission guide'));
-const macNames = new Set([...swiftList.matchAll(/"[^"]+":\s*"([^"]+)"/g), ...swiftList.matchAll(/return "([^"]+)"/g)].map((m) => m[1]));
+const macNames = new Set([...swiftList.matchAll(/"[^"]+":\s*"([^"]+)"/g), ...swiftList.matchAll(/(?:return|name:) "([^"]+)"/g)].map((m) => m[1]));
 // Windows: the names hands_off returns.
 const rustFn = rust.slice(rust.indexOf('pub fn hands_off'), rust.indexOf('// ---------- UI Automation'));
 const winNames = new Set([...rustFn.matchAll(/=>\s*"([^"]+)"/g)].map((m) => m[1]));
