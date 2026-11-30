@@ -157,6 +157,20 @@ pub fn hands_off(exe: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether the act plan's `allow` list lets Jarvis act in a hands-off app: `"*"` allows every app, otherwise an entry
+/// is the app's id (its program file name without ".exe", matched case-insensitively).
+pub fn hands_allowed(id: &str, allow: &[String]) -> bool {
+    allow.iter().any(|a| a == "*" || a.eq_ignore_ascii_case(id))
+}
+
+/// A hands-off app the plan doesn't allow, as (id, display name); the id is the lowercase program file name, the one
+/// the user grants in Jarvis.
+pub fn hands_off_for(exe: &str, allow: &[String]) -> Option<(String, &'static str)> {
+    let name = hands_off(exe)?;
+    let id = exe.to_lowercase();
+    (!hands_allowed(&id, allow)).then_some((id, name))
+}
+
 // ---------- UI Automation control types, named like the macOS helper names roles ----------
 
 pub const CT_BUTTON: i32 = 50000;
@@ -760,6 +774,7 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
     let win = |id: i64, title: &str, w: f64, h: f64| Win { id, pid: 1, app: "App".into(), exe: "app".into(), title: title.into(), r: Rect::new(0.0, 0.0, w, h) };
     let mw = |v: Vec<Win>| main_window(&v).map(|w| w.id);
     let pw = |id: i64, pid: u32| Win { id, pid, ..Default::default() };
+    let al = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<String>>();
     let nw = |v: Vec<Win>| newer_windows(&v, &pw(2, 1)).iter().map(|w| w.id).collect::<Vec<_>>();
     let cw = |v: Vec<Win>| current_window(&v, &pw(2, 1)).map(|w| (w.id, w.r.x as i64, w.r.y as i64));
     let moved = Win { id: 2, pid: 1, r: Rect::new(40.0, 60.0, 600.0, 400.0), ..Default::default() };
@@ -828,6 +843,11 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("editors with a terminal are hands-off", hands_off("Code").is_some() && hands_off("Code - Insiders").is_some() && hands_off("Cursor").is_some() && hands_off("idea64") == Some("JetBrains IDE") && hands_off("studio64").is_some()),
         ("launchers and more password apps are hands-off", hands_off("PowerToys.PowerLauncher").is_some() && hands_off("Enpass").is_some() && hands_off("LastPass").is_some()),
         ("everyday apps aren't", hands_off("notepad").is_none() && hands_off("msedge").is_none() && hands_off("winword").is_none()),
+        ("an allowed hands-off app is let through", hands_off_for("cmd", &al(&["cmd"])).is_none() && hands_off_for("Code", &al(&["code"])).is_none()),
+        ("\"*\" allows every hands-off app", hands_off_for("WindowsTerminal", &al(&["*"])).is_none() && hands_allowed("keepassxc", &al(&["*"]))),
+        ("no allow list keeps them off", hands_off_for("cmd", &al(&[])) == Some(("cmd".into(), "Command Prompt")) && !hands_allowed("cmd", &al(&[]))),
+        ("the allow list matches the program name in any case", hands_allowed("windowsterminal", &al(&["WindowsTerminal"])) && hands_off_for("CMD", &al(&["cmd"])).is_none()),
+        ("allowing one app doesn't allow another", hands_off_for("pwsh", &al(&["cmd"])) == Some(("pwsh".into(), "PowerShell")) && hands_off_for("notepad", &al(&[])).is_none()),
         ("a guess a few pixels off fits the square", fit_box(&img, 100, 60, Rect::new(25.0, 5.0, 20.0, 20.0), 0) == Some(Rect::new(30.0, 10.0, 20.0, 20.0))),
         ("a loose guess round a small dot fits the dot", fit_box(&img, 100, 60, Rect::new(63.0, 33.0, 20.0, 20.0), 0) == Some(Rect::new(70.0, 40.0, 6.0, 6.0))),
         ("a guess on empty space fits nothing", fit_box(&canvas(100, 60, &[Rect::new(2.0, 2.0, 4.0, 4.0)]), 100, 60, Rect::new(60.0, 30.0, 20.0, 20.0), 0).is_none()),

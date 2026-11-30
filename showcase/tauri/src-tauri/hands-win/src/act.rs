@@ -176,6 +176,10 @@ struct Ctx {
     i: usize,
     clicked_spot: bool,
     switched: bool,
+    /// The plan's `allow` list: hands-off apps (by lowercase program name, or "*" for all) the user let Jarvis act in.
+    allow: Vec<String>,
+    /// The hands-off app a step was refused in, carried out of `real_click`'s Err to the final JSON as `handsOff`.
+    hands: std::cell::RefCell<Option<Value>>,
 }
 
 fn s_str<'a>(s: &'a Value, k: &str) -> Option<&'a str> {
@@ -205,7 +209,16 @@ impl Ctx {
         format!("Step {}: needs the real mouse, but the user was typing or using the mouse, so I didn't take over (their keys would have gone into {}). Nothing after it ran. Tell them, and offer to finish when they're free.", self.n(), self.w.app)
     }
     fn stop(&self, msg: String) -> ! {
-        out(json!({ "ok": false, "error": msg, "done": self.done }))
+        let mut v = json!({ "ok": false, "error": msg, "done": self.done });
+        if let Some(h) = self.hands.borrow_mut().take() {
+            v["handsOff"] = h;
+        }
+        out(v)
+    }
+    /// Stops on a hands-off app, naming it so Jarvis can ask the user to allow it.
+    fn refuse(&self, msg: String, (id, name): (String, &str)) -> ! {
+        *self.hands.borrow_mut() = Some(json!({ "id": id, "name": name }));
+        self.stop(msg)
     }
     fn tree(&self) -> Tree {
         Tree::of_window(&self.w)
@@ -225,7 +238,8 @@ impl Ctx {
         Ok(())
     }
     fn real_click(&self, x: f64, y: f64) -> Result<(), String> {
-        if let Some(name) = window_at(x, y).and_then(|u| hands_off(&u.exe)) {
+        if let Some((id, name)) = window_at(x, y).and_then(|u| hands_off_for(&u.exe, &self.allow)) {
+            *self.hands.borrow_mut() = Some(json!({ "id": id, "name": name }));
             return Err(format!("Blocked for safety: that spot is on {name}, and I never click in it."));
         }
         self.real()?;
@@ -927,8 +941,10 @@ pub fn act(arg: &str) -> ! {
     let Some(steps) = plan.get("steps").and_then(Value::as_array).cloned() else { crate::fail("bad plan") };
     let target = plan.get("window").and_then(Value::as_i64).map(|id| format!("window:{id}")).or_else(|| s_str(&plan, "app").map(|a| format!("app:{a}"))).unwrap_or("front".into());
     let Some(w) = resolve(&target) else { crate::fail("No matching window is open.") };
-    if let Some(name) = hands_off(&w.exe) {
-        crate::fail(&format!("Blocked for safety: I can point at things in {name}, but I never type or click in it. Show the user where to click instead."));
+    // `allow` lists the hands-off apps the user let Jarvis act in (lowercase program names, "*" for all).
+    let allow: Vec<String> = plan.get("allow").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
+    if let Some((id, name)) = hands_off_for(&w.exe, &allow) {
+        out(json!({ "ok": false, "error": format!("Blocked for safety: I can point at things in {name}, but I never type or click in it. Show the user where to click instead."), "handsOff": { "id": id, "name": name } }));
     }
     if elevated_above_me(w.pid) {
         crate::fail(&format!("{} is running as administrator, so Windows doesn't let Jarvis type or click in it. Show the user where to click instead.", w.app));
@@ -943,7 +959,7 @@ pub fn act(arg: &str) -> ! {
     if !bg && !bring_to_front(&w) {
         out(json!({ "ok": false, "error": format!("Couldn't bring {} to the front, so nothing was typed or clicked. Ask the user to click its window once, then try again.", w.app), "done": [] }));
     }
-    let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: false };
+    let mut c = Ctx { controls: walk(&w), w, target, done: vec![], i: 0, clicked_spot: false, switched: false, allow, hands: Default::default() };
     progress(json!({ "ev": "start", "window": win_info(&c.w), "steps": steps.len() }));
     let dos: Vec<&str> = steps.iter().map(|s| s_str(s, "do").unwrap_or("")).collect();
     let early = react_waits(&dos);
@@ -965,16 +981,16 @@ pub fn act(arg: &str) -> ! {
         }
         // An earlier step may have switched apps (a click, alt+tab); check before every action.
         if what != "wait" {
-            if let Some(name) = front_hands_off() {
-                c.stop(format!("Blocked for safety: {name} came to the front, and I never type or click in it."));
+            if let Some(h) = front_hands_off(&c.allow) {
+                c.refuse(format!("Blocked for safety: {} came to the front, and I never type or click in it.", h.1), h);
             }
         }
         if what == "click_at" {
             if let (Some(x), Some(y)) = (s.get("x").and_then(Value::as_f64), s.get("y").and_then(Value::as_f64)) {
                 let global = s.get("global").and_then(Value::as_bool) == Some(true);
                 let (gx, gy) = if global { (x, y) } else { (c.w.r.x + x, c.w.r.y + y) };
-                if let Some(name) = window_at(gx, gy).and_then(|u| hands_off(&u.exe)) {
-                    c.stop(format!("Blocked for safety: that spot is on {name}, and I never click in it."));
+                if let Some(h) = window_at(gx, gy).and_then(|u| hands_off_for(&u.exe, &c.allow)) {
+                    c.refuse(format!("Blocked for safety: that spot is on {}, and I never click in it.", h.1), h);
                 }
             }
         }

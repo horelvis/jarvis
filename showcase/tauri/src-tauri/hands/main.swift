@@ -1284,13 +1284,27 @@ let HANDS_OFF: [String: String] = [
     "com.lastpass.LastPass": "LastPass",
 ]
 
-// Whether an app is off limits, by its bundle id. Every JetBrains IDE has a terminal. An app without a bundle id
-// (an unbundled terminal, a GUI program started from a shell) can't be told apart, so it's off limits too.
-func handsOff(_ pid: pid_t) -> String? {
+// A hands-off app: `id` is what the user grants in Jarvis (the bundle id, or "name:<app name>" without one) and
+// `name` is what the refusal shows.
+struct HandsOffApp { let id: String; let name: String; var json: [String: Any] { ["id": id, "name": name] } }
+
+// The act plan's `allow` list: hands-off app ids the user let Jarvis act in, or "*" for every app.
+var handsAllow: [String] = []
+func handsAllowed(_ id: String, _ allow: [String]) -> Bool { allow.contains("*") || allow.contains(id) }
+
+// Whether an app is off limits (and not in `handsAllow`), by its bundle id. Every JetBrains IDE has a terminal. An app
+// without a bundle id (an unbundled terminal, a GUI program started from a shell) can't be told apart, so it's off limits too.
+func handsOff(_ pid: pid_t) -> HandsOffApp? {
     guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
-    guard let id = app.bundleIdentifier else { return app.localizedName ?? app.executableURL?.lastPathComponent ?? "an app without a bundle id" }
-    if id.hasPrefix("com.jetbrains.") { return "JetBrains IDE" }
-    return HANDS_OFF[id]
+    let found: HandsOffApp?
+    if let id = app.bundleIdentifier {
+        found = id.hasPrefix("com.jetbrains.") ? HandsOffApp(id: id, name: "JetBrains IDE") : HANDS_OFF[id].map { HandsOffApp(id: id, name: $0) }
+    } else {
+        let name = app.localizedName ?? app.executableURL?.lastPathComponent
+        found = HandsOffApp(id: "name:\(name ?? "")", name: name ?? "an app without a bundle id")
+    }
+    guard let h = found, !handsAllowed(h.id, handsAllow) else { return nil }
+    return h
 }
 
 // ---------- permission guide ----------
@@ -1575,6 +1589,11 @@ case "--self-test":
     // click_at on a Google Doc then "key down" lost the key the same way.
     check("keys right after a click_at wait for the page", pauseAfterClick(next: "key") && pauseAfterClick(next: "type"))
     check("other steps after a click_at don't", !pauseAfterClick(next: "click_text") && !pauseAfterClick(next: nil) && !pauseAfterClick(next: "wait"))
+    // The act plan's `allow` list lets Jarvis act in hands-off apps the user allowed.
+    check("an allowed hands-off app is let through", handsAllowed("com.apple.Terminal", ["com.apple.Terminal"]) && handsAllowed("name:kitty", ["name:kitty"]))
+    check("\"*\" allows every hands-off app", handsAllowed("com.microsoft.VSCode", ["*"]))
+    check("no allow list keeps them off", !handsAllowed("com.apple.Terminal", []))
+    check("allowing one app doesn't allow another", !handsAllowed("com.googlecode.iterm2", ["com.apple.Terminal"]) && !handsAllowed("name:kitty", ["kitty"]))
     check("a quote inside an error's quoted value is made single", qt("5' 11\" tall") == "5' 11' tall" && qt(nil) == "")
     // Regression: click_text "Speed" (a tab CapCut hides from accessibility) clicked a clip named "MTLSVideoP:speed.mp4".
     check("a word inside a file name isn't a word match", matchScore("mtlsvideop:speed.mp4", "speed") == 2)
@@ -1832,8 +1851,9 @@ case "act":
     let target = (plan["window"] as? Int).map { "window:\($0)" } ?? (plan["app"] as? String).map { "app:\($0)" } ?? "front"
     guard var w = resolve(target) else { fail("No matching window is open.") }
     var switched = false
-    if let name = handsOff(w.pid) {
-        fail("Blocked for safety: I can point at things in \(name), but I never type or click in it. Show the user where to click instead.")
+    handsAllow = (plan["allow"] as? [Any])?.compactMap { $0 as? String } ?? []
+    if let h = handsOff(w.pid) {
+        out(["ok": false, "error": "Blocked for safety: I can point at things in \(h.name), but I never type or click in it. Show the user where to click instead.", "handsOff": h.json])
     }
     // Bring the target app forward so keystrokes land there, not in Jarvis (in background mode it stays behind).
     let app = axApp(w)
@@ -1902,8 +1922,8 @@ case "act":
         // any step that moves focus elsewhere ends it.
         if !["click_at", "key", "wait", "type"].contains(what) { clickedSpot = false }
         // An earlier step may have switched apps (a click, cmd+tab, Spotlight); check before every action.
-        if what != "wait", let front = NSWorkspace.shared.frontmostApplication, let name = handsOff(front.processIdentifier) {
-            out(["ok": false, "error": "Blocked for safety: \(name) came to the front, and I never type or click in it.", "done": done])
+        if what != "wait", let front = NSWorkspace.shared.frontmostApplication, let h = handsOff(front.processIdentifier) {
+            out(["ok": false, "error": "Blocked for safety: \(h.name) came to the front, and I never type or click in it.", "done": done, "handsOff": h.json])
         }
         // Raw keys and typing land in the front app: if another app took over, stop instead of typing into it.
         if ["key", "type", "click_at"].contains(what), frontPid() != w.pid, !bringToFront(w, app) {
@@ -1912,8 +1932,8 @@ case "act":
         }
         if what == "click_at", let x = s["x"] as? Double, let y = s["y"] as? Double {
             let gx = (s["global"] as? Bool ?? false) ? x : w.x + x, gy = (s["global"] as? Bool ?? false) ? y : w.y + y
-            if let under = windows().first(where: { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).contains(CGPoint(x: gx, y: gy)) }), let name = handsOff(under.pid) {
-                out(["ok": false, "error": "Blocked for safety: that spot is on \(name), and I never click in it.", "done": done])
+            if let under = windows().first(where: { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).contains(CGPoint(x: gx, y: gy)) }), let h = handsOff(under.pid) {
+                out(["ok": false, "error": "Blocked for safety: that spot is on \(h.name), and I never click in it.", "done": done, "handsOff": h.json])
             }
         }
         switch what {
@@ -1993,8 +2013,8 @@ case "act":
             if !pressText(e) {
                 guard let f = frame(e) else { out(["ok": false, "error": "Step \(i + 1): couldn't click \"\(qt(q))\".", "done": done]) }
                 let p = CGPoint(x: f.midX, y: f.midY)
-                if let under = windows().first(where: { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).contains(p) }), let name = handsOff(under.pid) {
-                    out(["ok": false, "error": "Blocked for safety: that spot is on \(name), and I never click in it.", "done": done])
+                if let under = windows().first(where: { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).contains(p) }), let h = handsOff(under.pid) {
+                    out(["ok": false, "error": "Blocked for safety: that spot is on \(h.name), and I never click in it.", "done": done, "handsOff": h.json])
                 }
                 click(p)
             }
