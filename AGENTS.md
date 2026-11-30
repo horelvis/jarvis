@@ -52,8 +52,10 @@ curl installers`. Types: ✨ feat · 🐛 fix · 🔧 chore · ♻️ refactor �
 
 - Every tool that touches files, commands, URLs or other apps goes through `showcase/tauri/sidecar/safety.mjs`
   (tested in `test/safety.test.mjs`); the hands helpers also refuse to type or click in the apps in `HANDS_OFF`
-  (by bundle id in `hands/main.swift`, by program name in `hands-win/src/logic.rs`).
-  Add a test case with every rule change.
+  (by bundle id in `hands/main.swift`, by program name in `hands-win/src/logic.rs`), unless the act plan's `allow`
+  list names the app. The sidecar fills `allow` from the user's Protected apps level (`sidecar/handsgate.mjs`:
+  Strict by default, Confirm asks once / this session / always, Free sends `*`). Keep both lists naming the same
+  apps (`test/handsoff.test.mjs`). Add a test case with every rule change.
 - In-app updates read `latest.json` from the newest published release, signed with the key in the
   `TAURI_SIGNING_PRIVATE_KEY` secret. Keep `plugins.updater.pubkey` in `tauri.conf.json` matching it.
   When GitHub's release links fail, the updater falls back to the copy on the `updates` branch, which

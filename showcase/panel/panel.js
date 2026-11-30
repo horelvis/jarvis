@@ -969,6 +969,17 @@
     };
   }
   // What I may do, and when I start.
+  // Protected apps (sidecar handsgate.mjs): how far my hands go in terminals, code editors, password managers and
+  // system settings, and the apps allowed always, each removable.
+  function handsGroup() {
+    const always = state.hands.always ?? [];
+    return group('Protected apps', 'Terminals, code editors, password managers and system settings.', null,
+      picks('Protected apps', [['strict', 'Never'], ['confirm', 'Ask first'], ['free', 'Allowed']], state.hands.level, (x) => act(`handslevel:${x}`), 'handslevel',
+        { strict: 'I point at things there, but never type or click in them.', confirm: 'I ask before I type or click in one: once, for this session or always.', free: 'I type and click in them like any app. Buttons that delete, pay or send still ask.' }),
+      always.length ? el('ul', { className: 'list', 'aria-label': 'Always allowed apps' }, always.map((a) => el('li', { className: 'item mem' },
+        el('span', { className: 'text', dir: 'auto', title: a.id }, a.name, el('small', { textContent: 'Always allowed' })),
+        el('span', { className: 'row-btns' }, armed('Remove', 'Confirm', `handsgrant:remove:${a.id}`, `handsgrant:remove:${a.id}`, `Stop always allowing ${a.name}`))))) : null);
+  }
   function generalPage() {
     return [
       group('General', 'What I may do, and when I start.', null,
@@ -979,6 +990,7 @@
         state.gameMode != null ? toggle('Game mode', 'In a fullscreen game, I move to a panel at the edge of the screen.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
         toggle('Allow file edits and commands', 'Change files and run commands', state.actions, () => act('actions'), 'actions'),
         state.actions ? toggle('Skip Allow prompts', 'Go ahead without asking first. Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
+        state.hands ? handsGroup() : null,
         state.learnSkills != null ? toggle('Learn skills', 'After a long task that worked, I keep the how-to for next time.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
         state.login ? toggle('Open at login', null, state.login.on, () => act('login'), 'login') : null,
         state.sync ? el('div', { className: 'setting' },
@@ -1395,7 +1407,7 @@
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
       voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Jarvis', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
-      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, login: { on: true },
+      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, hands: { level: 'confirm', always: [{ id: 'com.apple.Terminal', name: 'Terminal' }] }, login: { on: true },
       update: { available: new URLSearchParams(location.search).has('update') && new URLSearchParams(location.search).get('update') !== 'failed' ? '0.9.1' : null, installing: false, checking: false, result: null },
       intro: false,
     };

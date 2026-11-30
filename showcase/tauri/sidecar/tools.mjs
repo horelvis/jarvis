@@ -12,6 +12,7 @@ import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWri
 import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
+import { GRANT_CHOICES, allowList, grantFrom } from './handsgate.mjs';
 import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
@@ -255,7 +256,7 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, handsPolicy = () => ({ level: 'strict' }), onGrant = () => {} }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -321,7 +322,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         throw new Error('Accessibility is off for Jarvis, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on Jarvis there, then ask again. Tell the user exactly that, briefly.');
       }
       // What an act plan did before it stopped, in the helper's words.
-      throw Object.assign(new Error(res.error || 'That did not work.'), Array.isArray(res.done) ? { done: res.done } : {});
+      // handsOff: the protected app that stopped it ({ id, name }), for the level the user picked (gatedAct).
+      throw Object.assign(new Error(res.error || 'That did not work.'), Array.isArray(res.done) ? { done: res.done } : {}, res.handsOff?.id ? { handsOff: res.handsOff } : {});
     }
     return res;
   }
@@ -544,6 +546,30 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       return { ...res, done: [...before, `clicked "${q}" (read off the screen)`, ...(res.done ?? []).slice(1)] };
     }
   }
+  // An act plan at the user's level for protected apps (handsgate.mjs): the helper is told which of them it may act
+  // in. At Confirm, a refusal asks: once, this session or always (onGrant keeps the last two), and the plan runs again
+  // with the app allowed, unless steps of it already ran (then the model hears what ran and runs the rest).
+  // onceNext: an app allowed once after steps already ran, for the follow-up plan that runs the rest (only that one).
+  let onceNext = null;
+  async function gatedAct(plan, ctx) {
+    const policy = handsPolicy() ?? {}, once = policy.level === 'confirm' ? onceNext : null;
+    onceNext = null;
+    const allow = [...new Set([...allowList(policy), ...(once ? [once] : [])])];
+    const p = allow.length ? { ...plan, allow } : plan;
+    try { return await runAct(p, ctx); } catch (err) {
+      const app = err?.handsOff;
+      if (!app?.id || policy.level !== 'confirm') throw err;
+      const scope = skipAllow() ? 'once' : grantFrom(await ask({ placeholder: `Let me type and click in ${app.name}? It's a protected app: it can run commands or holds passwords.`, choices: GRANT_CHOICES(app.name) }, ctx?.signal));
+      if (!scope) throw err;
+      if (scope !== 'once') onGrant(app.id, app.name, scope);
+      // Steps already ran (done, or partial: a click read off the screen after them): not run again whole.
+      if (err.done?.length || err.partial) {
+        if (scope === 'once') onceNext = app.id;
+        throw Object.assign(new Error(`${app.name} came up partway, and ${userName} has now allowed it (${scope === 'once' ? 'just this once: for your next act_in_app' : scope === 'session' ? 'for this session' : 'always'}).${err.done?.length ? ` Done before it stopped: ${err.done.join(', ')}.` : ''} Run only the remaining steps again.`), { partial: true, ...(err.done ? { done: err.done } : {}) });
+      }
+      return runAct({ ...p, allow: [...new Set([...(p.allow ?? []), app.id])] }, ctx);
+    }
+  }
   // How each kind of place is found. retry: just after a click, when a menu or dialog may still be opening.
   function lookups(spec, retry) {
     let live = null, shotOk = null, controls = null, fitQueue = null, wins = null;
@@ -669,7 +695,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         const steps = src.text != null ? [{ do: 'fill', field: src.text, text: m.text }]
           : src.id != null ? [{ do: 'click', id: m.at.live }, { do: 'type', text: m.text }]
             : [{ do: 'click_at', x: m.at.rect[0] + m.at.rect[2] / 2, y: m.at.rect[1] + m.at.rect[3] / 2, global: true }, { do: 'type', text: m.text }];
-        await runAct({ steps, ...app });
+        await gatedAct({ steps, ...app });
         if (lastShot) lastShot.used = true;
       }
     }
@@ -908,7 +934,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             delete s.label;
           }
           const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: +t.slice(7) } : { app: t }) };
-          const act = () => runAct(plan, ctx);
+          const act = () => gatedAct(plan, ctx);
           let res;
           try {
             try { res = await act(); }

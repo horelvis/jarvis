@@ -1,5 +1,5 @@
 // Windows on screen, the monitors they're on, and which app they belong to.
-use crate::logic::{app_matches, hands_off, main_window, Rect, Win};
+use crate::logic::{app_matches, hands_off_for, main_window, Rect, Win};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -346,7 +346,8 @@ pub fn front_pid() -> Option<u32> {
     (!is_jarvis(pid, &exe)).then_some(pid)
 }
 
-pub fn front_hands_off() -> Option<&'static str> {
+/// The front app when it's hands-off and the plan's `allow` list doesn't cover it, as (id, display name).
+pub fn front_hands_off(allow: &[String]) -> Option<(String, &'static str)> {
     let h = front_hwnd();
     if h.0.is_null() {
         return None;
@@ -355,7 +356,7 @@ pub fn front_hands_off() -> Option<&'static str> {
     if class_of(h) == "ApplicationFrameWindow" {
         pid = real_pid(h, pid);
     }
-    hands_off(&proc_names(pid).1)
+    hands_off_for(&proc_names(pid).1, allow)
 }
 
 pub fn win_info(w: &Win) -> Value {
