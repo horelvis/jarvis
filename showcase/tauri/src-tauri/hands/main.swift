@@ -1274,10 +1274,22 @@ let HANDS_OFF: [String: String] = [
     "com.1password.1password": "1Password", "com.agilebits.onepassword7": "1Password", "com.bitwarden.desktop": "Bitwarden",
     "com.apple.dt.Xcode": "Xcode", "com.apple.Console": "Console", "com.apple.ActivityMonitor": "Activity Monitor",
     "com.apple.DiskUtility": "Disk Utility", "com.apple.MigrateAssistant": "Migration Assistant", "com.apple.installer": "Installer",
+    // Editors with a built-in terminal run commands just like Terminal does.
+    "com.microsoft.VSCode": "Visual Studio Code", "com.microsoft.VSCodeInsiders": "Visual Studio Code", "com.vscodium": "VSCodium",
+    "com.todesktop.230313mzl4w4u92": "Cursor", "com.exafunction.windsurf": "Windsurf", "dev.zed.Zed": "Zed", "dev.zed.Zed-Preview": "Zed",
+    "com.google.android.studio": "Android Studio", "com.panic.Nova": "Nova", "com.sublimetext.4": "Sublime Text",
+    // Launchers and Shortcuts run scripts; the system's password prompt and the password managers hold secrets.
+    "com.apple.shortcuts": "Shortcuts", "com.raycast.macos": "Raycast", "com.runningwithcrayons.Alfred": "Alfred",
+    "com.apple.SecurityAgent": "Password prompt", "org.keepassxc.keepassxc": "KeePassXC", "in.sinew.Enpass-Desktop": "Enpass",
+    "com.lastpass.LastPass": "LastPass",
 ]
 
+// Whether an app is off limits, by its bundle id. Every JetBrains IDE has a terminal. An app without a bundle id
+// (an unbundled terminal, a GUI program started from a shell) can't be told apart, so it's off limits too.
 func handsOff(_ pid: pid_t) -> String? {
-    guard let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { return nil }
+    guard let app = NSRunningApplication(processIdentifier: pid) else { return nil }
+    guard let id = app.bundleIdentifier else { return app.localizedName ?? app.executableURL?.lastPathComponent ?? "an app without a bundle id" }
+    if id.hasPrefix("com.jetbrains.") { return "JetBrains IDE" }
     return HANDS_OFF[id]
 }
 

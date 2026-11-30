@@ -140,6 +140,19 @@ pub fn hands_off(exe: &str) -> Option<&'static str> {
         "keepass" => "KeePass",
         "keepassxc" => "KeePassXC",
         "devenv" => "Visual Studio",
+        // Editors with a built-in terminal run commands just like a console does.
+        "code" | "code - insiders" => "Visual Studio Code",
+        "vscodium" | "codium" => "VSCodium",
+        "cursor" => "Cursor",
+        "windsurf" => "Windsurf",
+        "zed" => "Zed",
+        "idea64" | "idea" | "pycharm64" | "pycharm" | "webstorm64" | "goland64" | "rider64" | "clion64" | "phpstorm64"
+        | "rubymine64" | "datagrip64" | "rustrover64" | "dataspell64" | "fleet" => "JetBrains IDE",
+        "studio64" | "studio" => "Android Studio",
+        // PowerToys Run starts programs and shell commands from what's typed.
+        "powertoys.powerlauncher" => "PowerToys Run",
+        "enpass" => "Enpass",
+        "lastpass" => "LastPass",
         _ => return None,
     })
 }
@@ -812,7 +825,9 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("cmd++ zooms in, ctrl+end goes to the end", parse_combo("cmd++") == Some((MOD_CTRL | MOD_SHIFT, 0xBB)) && parse_combo("ctrl+end") == Some((MOD_CTRL, 0x23))),
         ("unknown keys fail", parse_combo("cmd+banana").is_none() && parse_combo("").is_none()),
         ("terminals and password apps are hands-off", hands_off("cmd") == Some("Command Prompt") && hands_off("WindowsTerminal").is_some() && hands_off("KeePassXC").is_some()),
-        ("everyday apps aren't", hands_off("notepad").is_none() && hands_off("msedge").is_none()),
+        ("editors with a terminal are hands-off", hands_off("Code").is_some() && hands_off("Code - Insiders").is_some() && hands_off("Cursor").is_some() && hands_off("idea64") == Some("JetBrains IDE") && hands_off("studio64").is_some()),
+        ("launchers and more password apps are hands-off", hands_off("PowerToys.PowerLauncher").is_some() && hands_off("Enpass").is_some() && hands_off("LastPass").is_some()),
+        ("everyday apps aren't", hands_off("notepad").is_none() && hands_off("msedge").is_none() && hands_off("winword").is_none()),
         ("a guess a few pixels off fits the square", fit_box(&img, 100, 60, Rect::new(25.0, 5.0, 20.0, 20.0), 0) == Some(Rect::new(30.0, 10.0, 20.0, 20.0))),
         ("a loose guess round a small dot fits the dot", fit_box(&img, 100, 60, Rect::new(63.0, 33.0, 20.0, 20.0), 0) == Some(Rect::new(70.0, 40.0, 6.0, 6.0))),
         ("a guess on empty space fits nothing", fit_box(&canvas(100, 60, &[Rect::new(2.0, 2.0, 4.0, 4.0)]), 100, 60, Rect::new(60.0, 30.0, 20.0, 20.0), 0).is_none()),
