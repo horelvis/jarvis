@@ -370,6 +370,14 @@ final class Feed {
 // Wake listening keeps the mic open. On a Bluetooth headset that drops it (AirPods too) to call-quality sound for as
 // long as it's on, so it listens on the built-in mic instead. A mic picked in the panel is used for everything.
 enum InputDevice {
+    /// Whether a microphone is really behind this input: its hardware side has channels and a sample rate. Without
+    /// one (a Mac mini with nothing plugged in, a monitor's empty input) the output side still reads 2 ch 44.1 kHz,
+    /// and a tap on it throws an Objective-C exception Swift can't catch (or crashes outright), which took the whole
+    /// helper down as Live or listening started. Check this before every installTap.
+    static func canTap(_ input: AVAudioInputNode) -> Bool {
+        let hw = input.inputFormat(forBus: 0)
+        return hw.channelCount > 0 && hw.sampleRate > 0
+    }
     private static func addr(_ sel: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: sel, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
@@ -1291,7 +1299,7 @@ final class Voice {
             let input = eng.inputNode
             if let dev, !InputDevice.use(dev, on: input) { log("couldn't switch to mic \(dev)"); continue }
             let format = input.outputFormat(forBus: 0)
-            guard format.sampleRate > 0, format.channelCount > 0 else { continue }
+            guard InputDevice.canTap(input), format.sampleRate > 0, format.channelCount > 0 else { continue }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
             do {
                 eng.prepare()
@@ -1327,7 +1335,7 @@ final class Voice {
                 eng.stop()
                 _ = InputDevice.use(device, on: input)
                 let format = input.outputFormat(forBus: 0)
-                if format.sampleRate > 0, format.channelCount > 0 {
+                if InputDevice.canTap(input), format.sampleRate > 0, format.channelCount > 0 {
                     input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in ingest(buffer) }
                     eng.prepare()
                     do {
