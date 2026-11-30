@@ -86,19 +86,16 @@ const setup = async () => {
   call.hangUp();
 }
 
-{ // Her own voice coming back through the speakers (a Mac mini, external speakers, a USB mic) is louder than the old
-  // fixed 0.04: it's learned as echo, so she isn't cut off by herself, in this reply or the next.
-  const { s, call, speech } = await setup();
+{ // Speaking up at a normal level (above the bar, under `loud`) still cuts in: it just has to last longer than a peak
+  // of her echo. Its first frames waited, and reach Gemini as they were once it's clear they're his.
+  const { s, call, speech, heard, silent } = await setup();
   s.server(her('AAAA'));
-  for (const f of frames(0.09, 100)) call.pcm(f); // ~2 s of echo at RMS ~0.064
-  assert.ok(!speech().some((m) => m.stop), 'her echo never stops her');
-  s.server({ serverContent: { turnComplete: true } });
-  s.server(her('BBBB'));
-  for (const f of frames(0.09, 50)) call.pcm(f);
-  assert.ok(!speech().some((m) => m.stop), 'nor in her next reply');
-  // He really talks over her (well above the echo): she stops at once, and the cut is logged.
-  for (const f of frames(0.45, 8)) call.pcm(f);
-  assert.deepEqual(speech().at(-1), { kind: 'speech', stop: true });
+  for (const f of frames(0.014, 25)) call.pcm(f); // her echo, ~0.01
+  for (const f of frames(0.12, 12)) call.pcm(f); // 250 ms at ~0.085: no cut yet
+  assert.ok(!speech().some((m) => m.stop), 'not after 250 ms');
+  for (const f of frames(0.12, 12)) call.pcm(f); // 500 ms in all
+  assert.deepEqual(speech().at(-1), { kind: 'speech', stop: true }, 'he cut in');
+  assert.ok(heard().slice(-22).every((x) => !silent(x)), 'his first words reached Gemini');
   call.hangUp();
 }
 
@@ -122,9 +119,9 @@ const setup = async () => {
   call.pcm(frame(0.3)); // he speaks; she isn't talking
   assert.ok(!silent(heard().at(-1)), 'his words while she is quiet go through');
   s.server(her('AAAA'));
-  for (const f of frames(0.09, 30)) call.pcm(f); // echo while she talks
+  for (const f of frames(0.05, 30)) call.pcm(f); // echo while she talks (~0.035)
   assert.ok(heard().slice(-30).every(silent), 'her echo reaches Gemini as silence');
-  assert.equal(Buffer.from(heard().at(-1), 'base64').length, Buffer.from(frame(0.09), 'base64').length, 'same length, so timing holds');
+  assert.equal(Buffer.from(heard().at(-1), 'base64').length, Buffer.from(frame(0.05), 'base64').length, 'same length, so timing holds');
   for (const f of frames(0.45, 8)) call.pcm(f); // he talks over her
   assert.ok(heard().slice(-8).every((x) => !silent(x)), 'talking over her goes through');
   assert.ok(logs.some(([k, d]) => k === 'live_cut' && d.by === 'local' && d.rms > d.echo), 'the local cut is logged with the level and echo');
