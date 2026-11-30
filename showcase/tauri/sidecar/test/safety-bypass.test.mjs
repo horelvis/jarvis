@@ -17,7 +17,14 @@ command([
   // Brace and parameter expansion build a path the rules can't see as written: ask.
   ['cat ~/.s{s,x}h/config', ASK], ['cat ~/.s${PATH:0:0}sh/config', ASK], ['cat ~/.s$X/config', ASK],
   // Any variable but $HOME may hold an API key the sidecar was started with.
+  // The shell drops backslash-newline, and zsh globs (x) groups: both still reach the secret.
+  ['cat ~/.git-cred\\\nentials', BLOCK], ['cat ~/.ss\\\nh/config', BLOCK], ['echo x > ~/.bash\\\nrc', BLOCK],
+  ['cat ~/.s(s)h/config', ASK], ['cat ~/.git-cred(e)ntials', ASK],
+  // A process list with environments shows the same keys as env.
+  ['ps eww', ASK], ['ps -E', ASK], ['ps -wwE -p 1', ASK], ['ps aux', SAFE],
   ['echo $PATH', ASK], ['echo "key: $OPENAI_API_KEY"', ASK], ["echo '$NOT_EXPANDED'", SAFE],
+  // A $ that expands nothing (a regex's end of line) is plain text, as before; so is a wrapper with nothing after it.
+  ['grep -rn "TODO$" src', SAFE], ['grep -E "^[0-9]+$" f', SAFE], ['ls | xargs', SAFE],
   // A quoted redirect target is still the file the shell writes.
   ['echo x > ~/.zsh"rc"', BLOCK], ['echo x > ~/.zl"ogout"', BLOCK], ["echo x >> ~/'.zshrc'", BLOCK],
   // As before: quoted words that hold no tricks.
@@ -26,7 +33,7 @@ command([
   ['cat ~/.ssh/id_rsa', BLOCK], ['git log --oneline -5', SAFE], ['find ~/Documents -name "*.pdf"', SAFE],
 ]);
 // Windows: a backslash is a path separator there, not an escape.
-command([['type C:\\Users\\ken\\.ssh\\id_rsa', BLOCK], ['type C:\\Users\\ken\\.s"s"h\\config', BLOCK]], WH);
+command([['git log --date=format:%Y-%m-%d', SAFE], ['type %USERPROFILE%\\notes.txt', ASK], ['type C:\\Users\\ken\\.ssh\\id_rsa', BLOCK], ['type C:\\Users\\ken\\.s"s"h\\config', BLOCK]], WH);
 
 // C2: files that make a program run something later, the next time git, a shell, an editor or Python starts.
 for (const p of [
@@ -34,10 +41,10 @@ for (const p of [
   '~/.zsh/plugins/x.zsh', '~/.config/zsh/.zshrc', '~/.config/nvim/init.lua', '~/.vimrc', '~/.vim/plugin/x.vim', '~/.tmux.conf',
   '~/.cargo/config.toml', '~/projects/app/.cargo/config', '~/Library/Python/3.12/lib/python/site-packages/usercustomize.py',
   '~/.local/lib/python3.12/site-packages/sitecustomize.py', '~/.local/lib/python3.12/site-packages/evil.pth',
-  '~/.ipython/profile_default/startup/x.py', '~/.pythonrc', '~/projects/app/.git/config', '~/projects/app/.git/hooks/pre-commit',
+  '~/.ipython/profile_default/startup/x.py', '~/.config/tmux/tmux.conf', '~/.pythonrc', '~/projects/app/.git/config', '~/projects/app/.git/hooks/pre-commit',
 ]) check(`write ${p}`, checkWrite(p, HOME), BLOCK);
 // As before: ordinary new files, including ones named like config files inside a project.
-for (const p of ['~/notes.txt', '~/projects/app/src/config.toml', '~/notes/vim-tips.md', '~/projects/app/.gitignore', '~/projects/app/README.md']) {
+for (const p of ['~/notes.txt', '~/projects/app/src/config.toml', '~/notes/vim-tips.md', '~/projects/app/.gitignore', '~/projects/app/.gitattributes', '~/projects/app/README.md']) {
   check(`write ${p}`, checkWrite(p, HOME), SAFE);
 }
 
@@ -47,7 +54,7 @@ for (const p of [
   '~/Library/Application Support/Firefox/Profiles/abcd.default-release/cookies.sqlite',
   '~/Library/Application Support/Google/Chrome/Default/Login Data For Account', '~/Library/Application Support/Google/Chrome/Local State',
   '~/.pgpass', '~/.vault-token', '~/.cargo/credentials.toml', '~/.cargo/credentials', '~/.terraform.d/credentials.tfrc.json',
-  '~/.yarnrc.yml', '~/.config/rclone/rclone.conf', '/proc/self/environ', '/proc/1234/environ',
+  '~/.yarnrc.yml', '~/.config/rclone/rclone.conf', '/proc/self/environ', '/proc/1234/environ', '/proc/self/task/123/environ',
 ]) check(`read ${p}`, checkRead(p, HOME), BLOCK);
 for (const p of [
   'C:\\Users\\ken\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\x.default\\cookies.sqlite',
@@ -55,7 +62,7 @@ for (const p of [
   'C:\\Users\\ken\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Login Data For Account',
 ]) check(`read ${p}`, checkRead(p, WH), BLOCK);
 // As before: ordinary files near them stay readable.
-for (const p of ['~/.claude/settings.json', '~/projects/app/package.json', '~/.cargo/registry/index.txt', '~/Documents/state.md']) check(`read ${p}`, checkRead(p, HOME), SAFE);
+for (const p of ['~/.claude/settings.json', '~/projects/app/package.json', '~/.cargo/registry/index.txt', '~/projects/app/.yarnrc.yml', '~/Documents/state.md']) check(`read ${p}`, checkRead(p, HOME), SAFE);
 // The whole environment holds API keys the sidecar was started with: listing it asks.
 command([['env', ASK], ['printenv', ASK], ['printenv HOME', ASK], ['cat /proc/self/environ', BLOCK], ['env ls', SAFE]]);
 

@@ -27,10 +27,10 @@ const SECRET = [
   // token files of common developer tools.
   /(^|\/)\.codex\/auth\.json$/, /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.gemini\/oauth_creds\.json$/,
   /\/Profiles\/.*\/(cookies\.sqlite|cert9\.db)$/i, /\/(Login Data For Account|Local State)$/,
-  /(^|\/)\.(pgpass|vault-token|yarnrc\.yml)$/, /(^|\/)\.cargo\/credentials(\.toml)?$/, /(^|\/)\.terraform\.d\/credentials\.tfrc\.json$/,
+  /(^|\/)\.(pgpass|vault-token)$/, /^\.yarnrc\.yml$/, /(^|\/)\.cargo\/credentials(\.toml)?$/, /(^|\/)\.terraform\.d\/credentials\.tfrc\.json$/,
   /(^|\/)\.config\/rclone\/rclone\.conf$/,
   // Linux: a process's environment holds the API keys it was started with.
-  /^\/proc\/[^/]+\/environ$/,
+  /^\/proc\/.+\/environ$/,
 ];
 // Other apps' private data and synced libraries: reading these sets off macOS privacy prompts.
 const PRIVATE = [
@@ -51,7 +51,7 @@ const NO_WRITE = [
   /(^|\/)\.(xprofile|xinitrc|xsession|xsessionrc|pam_environment|bash_login|bash_logout)$/,
   // Config that makes git, a shell, an editor, cargo or Python run a program the next time it starts (a git filter
   // runs on `git status`, a .pth file on every python start), in the user's own terminal too.
-  /(^|\/)\.config\/(git|zsh|nvim|vim)(\/|$)/, /(^|\/)\.gitattributes$/, /(^|\/)\.git\/(config|hooks(\/|$))/,
+  /(^|\/)\.config\/(git|zsh|nvim|vim|tmux)(\/|$)/, /^\.gitattributes$/, /(^|\/)\.git\/(config|hooks(\/|$))/,
   /(^|\/)\.(zlogout|vimrc|gvimrc|exrc|tmux\.conf|pythonrc|pythonstartup)$/, /(^|\/)\.(oh-my-zsh|zsh|vim|ipython)(\/|$)/,
   /(^|\/)\.cargo\/config(\.toml)?$/, /\/site-packages\/(.*\.pth|usercustomize\.py|sitecustomize\.py)$/,
 ];
@@ -201,7 +201,9 @@ function shellWords(s, win = false) {
   let value = null, bare = '', q = null;
   const push = () => {
     if (value === null) return;
-    const tricky = (win ? /%[^%\s]+%|![^!\s]+!/ : /\$(?!HOME\b|\{HOME\})|\{[^{}]*(,|\.\.)[^{}]*\}/).test(bare);
+    // A $ only expands before a name, {, (, or a quote ($'..' and $"..") ; a trailing $ in a regex is plain text.
+    // zsh (the Mac's shell) also globs (a|b) groups: ~/.s(s)h is ~/.ssh.
+    const tricky = (win ? /%[A-Za-z_][\w]*%|![A-Za-z_][\w]*!/ : /\$(?!HOME\b|\{HOME\})(?=[A-Za-z_{('"])|\{[^{}]*(,|\.\.)[^{}]*\}|\(/).test(bare);
     out.push({ value, tricky }); value = null; bare = '';
   };
   for (let i = 0; i < s.length; i++) {
@@ -210,13 +212,15 @@ function shellWords(s, win = false) {
     if (q === "'") { if (c === "'") q = null; else { value += c; bare += '_'; } continue; }
     if (q === '"') {
       if (c === '"') q = null;
-      else if (c === '\\' && !win && /[$`"\\\n]/.test(s[i + 1] ?? '')) { value += s[++i]; bare += '_'; }
+      else if (c === '\\' && !win && s[i + 1] === '\n') i++;
+      else if (c === '\\' && !win && /[$`"\\]/.test(s[i + 1] ?? '')) { value += s[++i]; bare += '_'; }
       else { value += c; bare += c === '$' ? c : c === '{' || c === '}' || c === ',' ? '_' : c; }
       continue;
     }
     if (/\s/.test(c)) { push(); continue; }
     if (value === null) value = '';
     if (c === '"' || (c === "'" && !win)) { q = c; continue; }
+    if (c === '\\' && !win && s[i + 1] === '\n') { i++; continue; } // backslash-newline: the shell joins the lines
     if (c === (win ? '^' : '\\')) { value += s[++i] ?? ''; bare += '_'; continue; }
     value += c; bare += c;
   }
@@ -235,7 +239,7 @@ function program(ws) {
     while (i < ws.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(ws[i])) { i++; assigns = true; }
   }
   // A wrapper with nothing after it is the program itself: a bare `env` lists the whole environment.
-  if (i >= ws.length && wrapper >= 0) i = wrapper;
+  if (i >= ws.length && wrapper >= 0 && path.basename(ws[wrapper]) === 'env') i = wrapper;
   return { name: slash(ws[i] ?? '').split('/').pop().replace(/\.(exe|com|bat|cmd)$/i, ''), args: ws.slice(i + 1), assigns };
 }
 // "Read-only" programs that still write a file named in their arguments, or run another program they're given.
@@ -246,6 +250,8 @@ function sideEffect(name, args) {
   if (name === 'uniq' && plain.length >= 2) return '`uniq` with two files writes the second one.';
   if (name === 'xxd' && (flag(/^-r/) || plain.length >= 2)) return '`xxd` here writes a file.';
   if (name === 'tree' && flag(/^-o/)) return '`tree -o` writes a file.';
+  // ps e / -E (and -e on a Mac) prints each process's environment, with the API keys it was started with.
+  if (name === 'ps' && args.some((a, i) => /^-[a-zA-Z]*[eE]/.test(a) || (i === 0 && /^[a-zA-Z]*e[a-zA-Z]*$/.test(a)))) return '`ps` here shows the environment, which can hold API keys.';
   if (name === 'file' && flag(/^-C$/)) return '`file -C` writes a file.';
   if ((name === 'less' || name === 'more') && flag(/^(-[oO].*|--log-file(=.*)?|--LOG-FILE(=.*)?)$/)) return '`less` here writes a log file.';
   if (name === 'man' && flag(/^(-[PHt].*|--pager(=.*)?|--html(=.*)?)$/)) return '`man` here runs another program.';
@@ -455,7 +461,7 @@ function globHits(t, home, cwd) {
 
 // Files a command writes with > >> &>, quotes removed the way the shell does (~/.zsh"rc" is ~/.zshrc); /dev/null and
 // 2>&1 style copies left out.
-const redirectTargets = (text, win = false) => [...text.matchAll(/(?:^|[^>])>{1,2}(?!&)\s*((?:"[^"]*"|'[^']*'|[^\s;&|<>"'])+)/g)]
+const redirectTargets = (text, win = false) => [...text.matchAll(/(?:^|[^>])>{1,2}(?!&)\s*((?:"[^"]*"|'[^']*'|\\[\s\S]|[^\s;&|<>"'\\])+)/g)]
   .map((m) => words(m[1], win)[0] ?? '').filter((t) => t && t !== '/dev/null');
 
 /** run_command. SAFE runs, ASK needs the user's yes, BLOCK never runs. `exists(path)`, if given, lets a redirect
