@@ -13,7 +13,7 @@
 # and createUpdaterArtifacts on, each build also uploads a signed update bundle and the manifest job writes latest.json;
 # without them there's no latest.json.
 #
-# Asset names are stable (no version in them) so https://github.com/EricTechPro/jarvis/releases/latest/download/<name>
+# Asset names are stable (no version in them) so https://github.com/horelvis/jarvis/releases/latest/download/<name>
 # always points at the newest published release. get.sh and get.ps1 download these names:
 #   Jarvis-macos-arm64.dmg  Jarvis-macos-x64.dmg  Jarvis-windows-x64-setup.exe
 #   Jarvis-linux-x64.AppImage  Jarvis-linux-x64.deb  Jarvis-linux-x64.rpm
@@ -311,12 +311,15 @@ jobs:
             *) echo "::error::No asset name for ${{ matrix.target }}"; exit 1 ;;
           esac
           # Stable names (see the top of this file): copy the first match to its name, with its update signature if
-          # there is one (only when updater signing is on).
+          # there is one (only when updater signing is on), and its SHA-256 as <name>.sha256, which get.sh and get.ps1
+          # check before installing.
           files=()
           stage() {
             local name="$1"; shift
             [ $# -gt 0 ] || return 0
             cp "$1" "$name"; files+=("$name")
+            if command -v sha256sum >/dev/null; then sha256sum "$name"; else shasum -a 256 "$name"; fi > "$name.sha256"
+            files+=("$name.sha256")
             if [ -f "$1.sig" ]; then cp "$1.sig" "$name.sig"; files+=("$name.sig"); fi
           }
           stage "Jarvis-$P.dmg" $B/dmg/*.dmg
