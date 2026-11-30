@@ -114,6 +114,16 @@ const setup = async (opts = {}) => {
   call.hangUp();
 }
 
+{ // His voice rising gradually (each frame under 1.5x the last, as a soft onset does) never lifts the bar above loud
+  // speech: the bar has a ceiling at CUT_IN.loud, so once he is loud he cuts in, however he got there.
+  const { s, call, speech } = await setup();
+  s.server(her('AAAA'));
+  for (const f of frames(0.014, 25)) call.pcm(f); // her echo
+  for (const rms of [0.03, 0.044, 0.065, 0.09, 0.13, 0.19, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21, 0.21]) call.pcm(frame(rms * Math.SQRT2));
+  assert.deepEqual(speech().at(-1), { kind: 'speech', stop: true }, 'a ramped onset still cuts in');
+  call.hangUp();
+}
+
 { // Gemini's own voice detection doesn't hear the echo either: while she talks, mic frames below the cut-in level reach
   // Gemini as silence. His voice over hers, and everything he says while she is quiet, reach it as they are.
   const { s, call, heard, silent, logs } = await setup();
