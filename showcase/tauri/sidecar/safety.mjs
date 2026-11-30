@@ -230,7 +230,9 @@ function shellWords(s, win = false) {
   push();
   return out;
 }
-const isWin = (home) => /^[a-z]:\//i.test(slash(home)) || process.platform === 'win32';
+// cmd.exe rules follow the home folder the rules were given (os.homedir() is C:\Users\… on Windows), not the
+// platform the check runs on, so a test of a Mac home on a Windows machine gets the Mac rules.
+const isWin = (home) => /^[a-z]:\//i.test(slash(home));
 const words = (s, win = false) => shellWords(s, win).map((w) => w.value);
 // Skip env assignments and wrappers to find the program that really runs. `assigns`: it sets environment variables
 // for it (PAGER=, MANPAGER=, GIT_EXTERNAL_DIFF= and the like can make a read-only program run another one).
