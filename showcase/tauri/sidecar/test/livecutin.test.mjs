@@ -102,6 +102,20 @@ const setup = async () => {
   call.hangUp();
 }
 
+{ // Her echo as it really comes back (measured on a Mac mini, external speakers, USB mic): a low level (RMS ~0.01) with
+  // peaks of 0.05-0.065 lasting a few hundred ms, as loud words of hers come through. Those peaks never cut her off.
+  const { s, call, speech } = await setup();
+  s.server(her('AAAA'));
+  for (let i = 0; i < 6; i++) {
+    for (const f of frames(0.014, 25)) call.pcm(f); // ~0.01 RMS for half a second
+    for (const f of frames(0.09, 12)) call.pcm(f); // a 250 ms peak at ~0.064 RMS
+  }
+  assert.ok(!speech().some((m) => m.stop), 'her echo peaks never stop her');
+  for (const f of frames(0.3, 10)) call.pcm(f); // he talks over her at ~0.21 RMS (his cut-ins measured 0.16-0.23)
+  assert.deepEqual(speech().at(-1), { kind: 'speech', stop: true }, 'he still can');
+  call.hangUp();
+}
+
 { // Gemini's own voice detection doesn't hear the echo either: while she talks, mic frames below the cut-in level reach
   // Gemini as silence. His voice over hers, and everything he says while she is quiet, reach it as they are.
   const { s, call, heard, silent, logs } = await setup();
