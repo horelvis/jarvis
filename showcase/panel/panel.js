@@ -785,7 +785,10 @@
     return [
       group('Voice mode', 'How I talk with you.', null,
         picks('Voice mode', [['classic', 'Classic'], ['live', 'Live']], state.voiceMode ?? 'classic', (x) => act(`voicemode_${x}`), 'voicemode',
-          { classic: 'I listen, think, then speak, one sentence at a time.', live: 'A hands-free Gemini Live call: talk over me any time.' })),
+          { classic: 'I listen, think, then speak, one sentence at a time.', live: 'A hands-free live call: talk over me any time.' })),
+      state.voiceMode === 'live' && state.liveProviders?.length > 1 ? group('Live provider', 'Who runs the live call.', null,
+        picks('Live provider', state.liveProviders.map((p) => [p.id, p.label]), state.liveProvider ?? 'gemini', (x) => act(`liveprovider_${x}`), 'liveprovider',
+          Object.fromEntries(state.liveProviders.map((p) => [p.id, `${p.key === 'gemini' ? 'Uses your Gemini key.' : `Uses your ${p.key === 'xai' ? 'xAI' : p.key} key from the Model page.`}${p.images ? '' : " Can't see your screen in a call."}`])))) : null,
       group('Spoken replies', 'Hear me as well as read me.', null,
         picks('Replies', [['text', 'Text only'], ['voice', 'Voice and text']], state.replies, (x) => {
           if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note(`Add a ${T} key to hear me talk.`); return; }
