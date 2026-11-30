@@ -130,11 +130,14 @@
     // The question goes in the placeholder, so the bubble reads "Paste your API key…" until you type.
     const question = m.prompt || m.placeholder || '';
     // A yes/no: Allow answers yes, any other button no. The field only takes keys then (Y, N, Tab, arrows, Enter).
+    // More than two buttons (Allow once / This session / Always / Don't allow): the ones between the first and the
+    // last answer "choice:N", so the sidecar knows which (handsgate.mjs).
     const choices = Array.isArray(m.choices) && m.choices.length ? m.choices.map(String) : null;
+    const pick = (i) => finishAsk(i === 0 ? 'yes' : choices && choices.length > 2 && i > 0 && i < choices.length - 1 ? `choice:${i}` : null);
     const h = capR() && choices && !m.mask
-      ? N().prompt(question, choices, (i) => finishAsk(i === 0 ? 'yes' : null))
-      : a.prompt({ placeholder: question, mask: m.mask, onPress: focusField, choices, onChoose: (i) => finishAsk(i === 0 ? 'yes' : null) });
-    ask = { id: m.id, h, choices, sel: -1, label: null };
+      ? N().prompt(question, choices, pick)
+      : a.prompt({ placeholder: question, mask: m.mask, onPress: focusField, choices, onChoose: pick });
+    ask = { id: m.id, h, choices, sel: -1, label: null, pick };
     if (choices) { ask.label = field.getAttribute('aria-label'); field.setAttribute('aria-label', `${question} Press Y to allow or N to decline.`); }
     focusField();
   };
@@ -155,7 +158,7 @@
         const back = key === 'arrowleft' || (key === 'tab' && e.shiftKey);
         ask.sel = ask.sel < 0 ? (back ? n - 1 : 0) : (ask.sel + (back ? n - 1 : 1)) % n;
         ask.h.select(ask.sel);
-      } else if ((key === 'enter' || key === ' ') && ask.sel >= 0) finishAsk(ask.sel === 0 ? 'yes' : null);
+      } else if ((key === 'enter' || key === ' ') && ask.sel >= 0) ask.pick(ask.sel);
       return;
     }
     setTimeout(syncField, 0); // arrows, Home and End move the caret without an input event
