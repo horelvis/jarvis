@@ -207,6 +207,9 @@ function shellWords(s, win = false) {
     // A $ only expands before a name, {, (, or a quote ($'..' and $"..") ; a trailing $ in a regex is plain text.
     // zsh (the Mac's shell) also globs (a|b) groups: ~/.s(s)h is ~/.ssh.
     const tricky = (win ? /%[A-Za-z_][\w]*%|![A-Za-z_][\w]*!/ : /\$(?!HOME\b|\{HOME\})(?=[A-Za-z_{('"])|\{[^{}]*(,|\.\.)[^{}]*\}|\(/).test(bare);
+    // cmd.exe hands 'x' on with its quotes, but models write POSIX-style commands: a word wholly in '…' is read
+    // without them, as before, so sed -n '1,5p' is still sed printing lines. Splitting still treats ' as text.
+    if (win && /^'[^']*'$/.test(value)) value = value.slice(1, -1);
     out.push({ value, tricky }); value = null; bare = '';
   };
   for (let i = 0; i < s.length; i++) {

@@ -33,7 +33,7 @@ command([
   ['cat ~/.ssh/id_rsa', BLOCK], ['git log --oneline -5', SAFE], ['find ~/Documents -name "*.pdf"', SAFE],
 ]);
 // Windows: a backslash is a path separator there, not an escape.
-command([['git log --date=format:%Y-%m-%d', SAFE], ['type %USERPROFILE%\\notes.txt', ASK], ['type C:\\Users\\ken\\.ssh\\id_rsa', BLOCK], ['type C:\\Users\\ken\\.s"s"h\\config', BLOCK]], WH);
+command([["sed -n '1,5p' C:\\Users\\ken\\notes.txt", SAFE], ["type 'C:\\Users\\ken\\.ssh\\id_rsa'", BLOCK], ['git log --date=format:%Y-%m-%d', SAFE], ['type %USERPROFILE%\\notes.txt', ASK], ['type C:\\Users\\ken\\.ssh\\id_rsa', BLOCK], ['type C:\\Users\\ken\\.s"s"h\\config', BLOCK]], WH);
 
 // C2: files that make a program run something later, the next time git, a shell, an editor or Python starts.
 for (const p of [
