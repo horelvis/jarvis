@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Jarvis one-line installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/EricTechPro/jarvis/main/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/horelvis/jarvis/main/get.sh | bash
 #
 # macOS: downloads the latest release's DMG for this Mac's chip, puts Jarvis.app in /Applications (or
 # ~/Applications when /Applications isn't writable) and opens it. Files curl downloads carry no Gatekeeper
@@ -17,7 +17,7 @@
 #
 # Environment:
 #   JARVIS_VERSION    same as --version
-#   JARVIS_REPO       GitHub owner/repo to download from (default EricTechPro/jarvis)
+#   JARVIS_REPO       GitHub owner/repo to download from (default horelvis/jarvis)
 #   JARVIS_URL        exact file URL to install instead (file:// works; used for testing)
 #   JARVIS_APP_DIR    folder to install into (default /Applications on macOS, ~/Applications on Linux)
 #
@@ -138,7 +138,7 @@ EOF
 
 main() {
   local version="${JARVIS_VERSION:-}" open=1
-  local repo="${JARVIS_REPO:-EricTechPro/jarvis}"
+  local repo="${JARVIS_REPO:-horelvis/jarvis}"
 
   while [ $# -gt 0 ]; do
     case "$1" in
