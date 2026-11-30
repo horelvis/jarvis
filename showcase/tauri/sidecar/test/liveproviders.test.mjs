@@ -63,3 +63,13 @@ console.log('live provider tests: passed');
   assert.throws(() => createLiveBrain({ emit: () => {}, tools: [], system: () => '', provider: grok, adapters: {} }), /No Live adapter/);
 }
 console.log('live provider brain tests: passed');
+
+// A call's error card names the provider in use and where its key goes; Gemini's wording stays as it was.
+{
+  const { liveErrorText } = await import('../livecall.mjs');
+  assert.match(liveErrorText('key', grok), /Grok Voice needs your xAI key\. Add it on the Model page/);
+  assert.match(liveErrorText('network', grok), /couldn't reach Grok Voice/);
+  assert.equal(liveErrorText('key', gemini), liveErrorText('key'), 'Gemini as before');
+  assert.equal(liveErrorText('dropped', grok), liveErrorText('dropped'));
+}
+console.log('live provider error tests: passed');

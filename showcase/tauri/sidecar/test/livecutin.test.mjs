@@ -36,12 +36,13 @@ const frame = (level, ms = 21) => {
 const frames = (level, count) => Array.from({ length: count }, () => frame(level));
 const her = (data) => ({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data } }] } } });
 
-const setup = async () => {
+const setup = async (opts = {}) => {
   const t = fakeTransport();
   const uis = [], logs = [];
   const call = createLiveCall({
     makeBrain: async (emit) => createLiveBrain({ emit, connect: t.connect, key: 'k', tools: [], system: () => 'You are Jarvis.' }),
     ui: (m) => uis.push(m), send: () => {}, ask: async () => null, toClassic: () => {}, log: (kind, data) => logs.push([kind, data]),
+    ...opts,
   });
   await call.toggle();
   await until(() => t.calls.length === 1);
@@ -146,6 +147,20 @@ const setup = async () => {
   s.server(her('AAAA'));
   for (const f of frames(0.01, 10)) call.pcm(f);
   assert.equal(levels().length, n, 'none while she talks');
+  call.hangUp();
+}
+
+{ // A provider that decides turns with its own server voice detection (cutIn null, e.g. Grok): no local cut and no echo
+  // gating. Everything the mic hears reaches it as it is, and only its interruption stops her.
+  const { s, call, speech, heard, silent, logs } = await setup({ cutIn: null });
+  s.server(her('AAAA'));
+  for (const f of frames(0.09, 30)) call.pcm(f); // what would be echo
+  for (const f of frames(0.45, 12)) call.pcm(f); // loud speech over her
+  assert.ok(!speech().some((m) => m.stop), 'no local stop');
+  assert.ok(heard().slice(-42).every((x) => !silent(x)), 'nothing silenced');
+  assert.ok(!logs.some(([k, d]) => k === 'live_cut' && d.by === 'local'), 'no local cut logged');
+  s.server({ serverContent: { interrupted: true } });
+  assert.deepEqual(speech().at(-1), { kind: 'speech', stop: true }, "the server's interruption stops her");
   call.hangUp();
 }
 
