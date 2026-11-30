@@ -38,15 +38,18 @@ const her = (data) => ({ serverContent: { modelTurn: { parts: [{ inlineData: { m
 
 const setup = async () => {
   const t = fakeTransport();
-  const uis = [];
+  const uis = [], logs = [];
   const call = createLiveCall({
     makeBrain: async (emit) => createLiveBrain({ emit, connect: t.connect, key: 'k', tools: [], system: () => 'You are Jarvis.' }),
-    ui: (m) => uis.push(m), send: () => {}, ask: async () => null, toClassic: () => {},
+    ui: (m) => uis.push(m), send: () => {}, ask: async () => null, toClassic: () => {}, log: (kind, data) => logs.push([kind, data]),
   });
   await call.toggle();
   await until(() => t.calls.length === 1);
   const speech = () => uis.filter((m) => m.kind === 'speech');
-  return { s: t.calls[0], call, uis, speech };
+  // The mic audio Gemini received, as base64 frames.
+  const heard = () => t.calls[0].sent.map((m) => m.realtime?.audio?.data).filter(Boolean);
+  const silent = (b64) => Buffer.from(b64, 'base64').every((x) => x === 0);
+  return { s: t.calls[0], call, uis, speech, logs, heard, silent };
 };
 
 { // Loud speech for ~150 ms while she talks stops her at once, and the rest of that reply is dropped.
@@ -80,6 +83,41 @@ const setup = async () => {
   const { call, speech } = await setup();
   for (const f of frames(0.3, 20)) call.pcm(f);
   assert.equal(speech().length, 0);
+  call.hangUp();
+}
+
+{ // Her own voice coming back through the speakers (a Mac mini, external speakers, a USB mic) is louder than the old
+  // fixed 0.04: it's learned as echo, so she isn't cut off by herself, in this reply or the next.
+  const { s, call, speech } = await setup();
+  s.server(her('AAAA'));
+  for (const f of frames(0.09, 100)) call.pcm(f); // ~2 s of echo at RMS ~0.064
+  assert.ok(!speech().some((m) => m.stop), 'her echo never stops her');
+  s.server({ serverContent: { turnComplete: true } });
+  s.server(her('BBBB'));
+  for (const f of frames(0.09, 50)) call.pcm(f);
+  assert.ok(!speech().some((m) => m.stop), 'nor in her next reply');
+  // He really talks over her (well above the echo): she stops at once, and the cut is logged.
+  for (const f of frames(0.45, 8)) call.pcm(f);
+  assert.deepEqual(speech().at(-1), { kind: 'speech', stop: true });
+  call.hangUp();
+}
+
+{ // Gemini's own voice detection doesn't hear the echo either: while she talks, mic frames below the cut-in level reach
+  // Gemini as silence. His voice over hers, and everything he says while she is quiet, reach it as they are.
+  const { s, call, heard, silent, logs } = await setup();
+  call.pcm(frame(0.3)); // he speaks; she isn't talking
+  assert.ok(!silent(heard().at(-1)), 'his words while she is quiet go through');
+  s.server(her('AAAA'));
+  for (const f of frames(0.09, 30)) call.pcm(f); // echo while she talks
+  assert.ok(heard().slice(-30).every(silent), 'her echo reaches Gemini as silence');
+  assert.equal(Buffer.from(heard().at(-1), 'base64').length, Buffer.from(frame(0.09), 'base64').length, 'same length, so timing holds');
+  for (const f of frames(0.45, 8)) call.pcm(f); // he talks over her
+  assert.ok(heard().slice(-8).every((x) => !silent(x)), 'talking over her goes through');
+  assert.ok(logs.some(([k, d]) => k === 'live_cut' && d.by === 'local' && d.rms > d.echo), 'the local cut is logged with the level and echo');
+  s.server({ serverContent: { interrupted: true } });
+  s.server(her('BBBB'));
+  s.server({ serverContent: { interrupted: true } }); // Gemini cut her on its own
+  assert.ok(logs.some(([k, d]) => k === 'live_cut' && d.by === 'server'), "Gemini's cut is logged too");
   call.hangUp();
 }
 
