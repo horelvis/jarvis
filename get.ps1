@@ -2,7 +2,8 @@
 #
 #   curl.exe -fsSL https://raw.githubusercontent.com/EricTechPro/jarvis/main/get.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
 #
-# Downloads the latest release's installer, runs it silently (per user, no admin prompt) and opens Jarvis.
+# Downloads the latest release's installer, checks its SHA-256 against the <file>.sha256 published beside it (no
+# checksum file, or a mismatch, stops the install), runs it silently (per user, no admin prompt) and opens Jarvis.
 # Use curl.exe, not curl: in Windows PowerShell 5.1, curl is an alias for Invoke-WebRequest.
 #
 # Environment:
@@ -49,6 +50,18 @@
       Invoke-WebRequest -Uri $url -OutFile $setup -UseBasicParsing
     }
     if (-not (Test-Path $setup) -or (Get-Item $setup).Length -lt 1MB) { throw "download failed: $url" }
+
+    # The download's SHA-256 against the <file>.sha256 release.yml publishes beside it ("<hex>  <name>"): no checksum
+    # file, or a mismatch, stops here, before anything is installed.
+    $sumFile = Join-Path $tmp 'sum'
+    $ok = $false
+    if ($curl) { & $curl.Source -fsSL "$url.sha256" -o $sumFile 2>$null; $ok = $LASTEXITCODE -eq 0 }
+    else { try { Invoke-WebRequest -Uri "$url.sha256" -OutFile $sumFile -UseBasicParsing; $ok = $true } catch { $ok = $false } }
+    if (-not $ok -or -not (Test-Path $sumFile)) { throw "no checksum was published for $url, so the download can't be checked. Nothing was installed." }
+    $want = (((Get-Content $sumFile -TotalCount 1) -split '\s+')[0]).ToLower()
+    $got = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLower()
+    if ($want.Length -ne 64 -or $want -ne $got) { throw "the download's checksum doesn't match the one published with it, so it wasn't installed. Try again later." }
+    Write-Host '-> checksum OK'
 
     # Close a running copy so the installer can replace it (roamies: its program name before the rename).
     $dirs = @((Join-Path $env:LOCALAPPDATA 'Jarvis'), (Join-Path $env:ProgramFiles 'Jarvis'))
