@@ -164,13 +164,15 @@ export function checkWrite(p, home, { exists = false, own = null, readOnly = [] 
 // ---------- shell commands ----------
 
 // Split into simple commands on ; && || | & and newlines, outside quotes. Returns null if quoting is unbalanced.
-export function splitCommand(cmd) {
+// `win`: cmd.exe's rules (run_command's shell on Windows): only "…" quotes, \ escapes nothing and ^ escapes the
+// next character, so echo 'x & del …' and echo x\& del … run the del there.
+export function splitCommand(cmd, win = false) {
   const parts = []; let cur = '', q = null;
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
-    if (q) { cur += c; if (c === q) q = null; else if (c === '\\' && q === '"') cur += cmd[++i] ?? ''; continue; }
-    if (c === '\\') { cur += c + (cmd[++i] ?? ''); continue; }
-    if (c === '"' || c === "'") { q = c; cur += c; continue; }
+    if (q) { cur += c; if (c === q) q = null; else if (c === '\\' && q === '"' && !win) cur += cmd[++i] ?? ''; continue; }
+    if (c === (win ? '^' : '\\')) { cur += c + (cmd[++i] ?? ''); continue; }
+    if (c === '"' || (c === "'" && !win)) { q = c; cur += c; continue; }
     // 2>&1, <&3 and &>file are redirects, not "run in the background".
     if (c === '&' && (cmd[i - 1] === '>' || cmd[i - 1] === '<' || (cmd[i + 1] === '>' && cmd[i - 1] !== '&'))) { cur += c; continue; }
     if (c === ';' || c === '\n' || c === '|' || c === '&') {
@@ -182,7 +184,8 @@ export function splitCommand(cmd) {
     }
     cur += c;
   }
-  if (q) return null;
+  // cmd.exe reads an unclosed " to the end of the line; elsewhere unbalanced quoting can't be read clearly.
+  if (q && !win) return null;
   if (cur.trim()) parts.push({ text: cur.trim() });
   const out = [];
   for (let i = 0; i < parts.length; i++) {
@@ -459,9 +462,9 @@ function globHits(t, home, cwd) {
   } catch { return null; }
 }
 
-// Files a command writes with > >> &>, quotes removed the way the shell does (~/.zsh"rc" is ~/.zshrc); /dev/null and
-// 2>&1 style copies left out.
-const redirectTargets = (text, win = false) => [...text.matchAll(/(?:^|[^>])>{1,2}(?!&)\s*((?:"[^"]*"|'[^']*'|\\[\s\S]|[^\s;&|<>"'\\])+)/g)]
+// Files a command writes with > >> &> >&, quotes removed the way the shell does (~/.zsh"rc" is ~/.zshrc); /dev/null
+// and 2>&1 style copies left out. >&word is a file too (zsh and bash), unless word is a stream number or - (2>&1, >&2, 2>&-).
+const redirectTargets = (text, win = false) => [...text.matchAll(/(?:^|[^>])>{1,2}(?:&(?![\d-]))?\s*((?:"[^"]*"|'[^']*'|\\[\s\S]|[^\s;&|<>"'\\])+)/g)]
   .map((m) => words(m[1], win)[0] ?? '').filter((t) => t && t !== '/dev/null');
 
 /** run_command. SAFE runs, ASK needs the user's yes, BLOCK never runs. `exists(path)`, if given, lets a redirect
@@ -487,7 +490,7 @@ export function classifyCommand(cmd, home, { exists, cwd: start = null, own = nu
   if (!s) return verdict(BLOCK, 'That command is empty.');
   if (/:\s*\(\s*\)\s*\{.*:\s*\|\s*:.*\}/.test(s)) return verdict(BLOCK, 'That is a fork bomb.');
   if (/\b(curl|wget|fetch)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b/.test(s) || /\bbase64\s+(-d|--decode|-D)\b[^|]*\|\s*(ba|z)?sh\b/.test(s)) return verdict(BLOCK, 'Downloading a script and running it straight away skips every check.');
-  const parts = splitCommand(s);
+  const parts = splitCommand(s, win);
   if (!parts) return verdict(ASK, "I couldn't read that command clearly.");
   let level = SAFE, reason = '';
   // The folder each part runs in, so relative paths after a cd are checked where they really point. null: unknown.
@@ -552,6 +555,9 @@ export function checkOpen(target, home, { executable = false } = {}) {
     return verdict(SAFE);
   }
   if (/[/\\]|\.\./.test(t)) return verdict(BLOCK, `"${t}" isn't an app name.`);
+  // A name with a script's or installer's extension is a file in the folder open runs from (Windows' Start-Process
+  // looks there first), not an app. App bundles (Notes.app) and programs (notepad.exe) are still found by name.
+  if (RUNNABLE.test(t) && !/\.(app|exe)$/i.test(t)) return verdict(BLOCK, `${t} is a script, installer or app that would run, so I won't open it. Open it yourself if you trust it.`);
   return verdict(SAFE);
 }
 

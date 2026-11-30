@@ -1,6 +1,6 @@
 // Ways around the safety rules found in a review: quoting a secret path, writing files that run code later,
 // reading token files the list missed, and opening Windows script files. Run: npm test
-import { ASK, BLOCK, SAFE, checkOpen, checkRead, checkWrite, classifyCommand } from '../safety.mjs';
+import { ASK, BLOCK, SAFE, checkOpen, checkRead, checkWrite, classifyCommand, splitCommand } from '../safety.mjs';
 
 const HOME = '/Users/ken', WH = 'C:\\Users\\ken';
 const failures = [];
@@ -74,6 +74,30 @@ for (const ext of ['fileloc', 'inetloc', 'webloc']) check(`open x.${ext}`, check
 // As before: documents open.
 for (const t of ['~/Documents/report.pdf', '~/Documents/notes.txt', '~/Documents/plan.docx', '~/Documents']) check(`open ${t}`, checkOpen(t, HOME), SAFE);
 check('open report.pdf on Windows', checkOpen('C:\\Users\\ken\\Documents\\report.pdf', WH), SAFE);
+
+// zsh glob qualifiers run code while the shell expands the word: *(e:'cmd':) and *(+func).
+command([["ls *(e:'touch /tmp/x':)", ASK], ['ls *(+evil)', ASK], ["echo ~/Downloads/*(e:'id':)", ASK], ['ls *.txt', SAFE]]);
+
+// cmd.exe splits on & outside "quotes" only: ' is plain text and \ escapes nothing, so these all run the del.
+command([
+  ["echo 'x & del /s /q C:\\Users\\ken\\Documents & echo '", BLOCK], ['echo x\\& del /s /q C:\\Users\\ken\\Documents', BLOCK],
+  ['echo "a\\" & del /s /q C:\\Users\\ken\\Documents & echo "', BLOCK],
+  // As before: a quoted & is text, and cmd's ^ escapes one.
+  ['echo "a & b"', SAFE], ['echo x ^& y', SAFE],
+], WH);
+check('splitCommand on POSIX keeps quoted &', { level: splitCommand("echo 'a & b'").length === 1 ? SAFE : ASK }, SAFE);
+check('splitCommand on cmd.exe splits at & after \'', { level: splitCommand("echo 'a & b'", true).length === 2 ? SAFE : ASK }, SAFE);
+
+// >&word writes to a file (zsh and bash), like > does; >&2 and 2>&1 copy a stream.
+command([['echo x >&~/.zshrc', BLOCK], ['echo x >& ~/.zshrc', BLOCK], ['ls 2>&1 | head', SAFE], ['echo oops >&2', SAFE], ['ls 2>&-', SAFE]]);
+
+// A bare name with a script's extension is a file in the folder it runs from (Windows' Start-Process looks there
+// first), not an app.
+for (const t of ['evil.vbs', 'evil.command', 'run.bat', 'x.ps1', 'x.hta', 'x.url']) {
+  check(`open ${t}`, checkOpen(t, WH), BLOCK); check(`open ${t} (Mac)`, checkOpen(t, HOME), BLOCK);
+}
+// As before: apps by name.
+for (const t of ['Safari', 'Notes.app', 'notepad.exe', 'Final Cut Pro', 'Visual Studio Code']) check(`open ${t}`, checkOpen(t, HOME), SAFE);
 
 if (failures.length) { console.error(failures.join('\n')); process.exit(1); }
 console.log('safety bypass tests: passed');
