@@ -55,7 +55,9 @@
     # file, or a mismatch, stops here, before anything is installed.
     $sumFile = Join-Path $tmp 'sum'
     $ok = $false
-    if ($curl) { & $curl.Source -fsSL "$url.sha256" -o $sumFile 2>$null; $ok = $LASTEXITCODE -eq 0 }
+    # curl's error goes to the console as it is: redirecting a native command's stderr under 'Stop' makes Windows
+    # PowerShell 5.1 throw on it before the exit code is read.
+    if ($curl) { & $curl.Source -fsSL "$url.sha256" -o $sumFile; $ok = $LASTEXITCODE -eq 0 }
     else { try { Invoke-WebRequest -Uri "$url.sha256" -OutFile $sumFile -UseBasicParsing; $ok = $true } catch { $ok = $false } }
     if (-not $ok -or -not (Test-Path $sumFile)) { throw "no checksum was published for $url, so the download can't be checked. Nothing was installed." }
     $want = (((Get-Content $sumFile -TotalCount 1) -split '\s+')[0]).ToLower()

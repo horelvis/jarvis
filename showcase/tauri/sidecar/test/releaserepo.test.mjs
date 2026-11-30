@@ -11,5 +11,9 @@ assert.match(read('../../../../get.ps1'), /else \{ 'horelvis\/jarvis' \}/, 'get.
 assert.match(read('../../../../get.ps1'), /raw\.githubusercontent\.com\/horelvis\/jarvis\/main\/get\.ps1/, 'get.ps1 one-liner');
 assert.match(read('../../src-tauri/src/linux.rs'), new RegExp(`https://github\\.com/${REPO}/releases/latest`), 'Linux releases page');
 assert.match(read('../sidekick.mjs'), new RegExp(`const UPDATE_REPO = '${REPO}'`), 'update check');
+// The README's one-line install commands run this fork's installers.
+assert.match(read('../../../../README.md'), /raw\.githubusercontent\.com\/horelvis\/jarvis\/main\/get\.sh \| bash/, 'README macOS/Linux one-liner');
+assert.match(read('../../../../README.md'), /raw\.githubusercontent\.com\/horelvis\/jarvis\/main\/get\.ps1 \|/, 'README Windows one-liner');
+// README keeps upstream's clone and issue links (only downloads moved): just its install lines are checked above.
 for (const f of ['../../../../get.sh', '../../../../get.ps1', '../../src-tauri/src/linux.rs']) assert.ok(!/EricTechPro\/jarvis/.test(read(f)), `${f} names no upstream download`);
 console.log('release repo tests: passed');
