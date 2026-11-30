@@ -89,11 +89,11 @@ check('splitCommand on POSIX keeps quoted &', { level: splitCommand("echo 'a & b
 check('splitCommand on cmd.exe splits at & after \'', { level: splitCommand("echo 'a & b'", true).length === 2 ? SAFE : ASK }, SAFE);
 
 // >&word writes to a file (zsh and bash), like > does; >&2 and 2>&1 copy a stream.
-command([['echo x >&~/.zshrc', BLOCK], ['echo x >& ~/.zshrc', BLOCK], ['ls 2>&1 | head', SAFE], ['echo oops >&2', SAFE], ['ls 2>&-', SAFE]]);
+command([['echo x >>&1/../.zshrc', BLOCK], ['echo x >&-/../.zshrc', BLOCK], ['echo x >&1/../Library/LaunchAgents/e.plist', BLOCK], ['echo x >&~/.zshrc', BLOCK], ['echo x >& ~/.zshrc', BLOCK], ['ls 2>&1 | head', SAFE], ['echo oops >&2', SAFE], ['ls 2>&-', SAFE]]);
 
 // A bare name with a script's extension is a file in the folder it runs from (Windows' Start-Process looks there
 // first), not an app.
-for (const t of ['evil.vbs', 'evil.command', 'run.bat', 'x.ps1', 'x.hta', 'x.url']) {
+for (const t of ['evil.vbs', 'evil.command', 'run.bat', 'x.ps1', 'x.hta', 'x.url', 'evil.bat.', 'evil.ps1. . ']) {
   check(`open ${t}`, checkOpen(t, WH), BLOCK); check(`open ${t} (Mac)`, checkOpen(t, HOME), BLOCK);
 }
 // As before: apps by name.

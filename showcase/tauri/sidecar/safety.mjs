@@ -463,8 +463,9 @@ function globHits(t, home, cwd) {
 }
 
 // Files a command writes with > >> &> >&, quotes removed the way the shell does (~/.zsh"rc" is ~/.zshrc); /dev/null
-// and 2>&1 style copies left out. >&word is a file too (zsh and bash), unless word is a stream number or - (2>&1, >&2, 2>&-).
-const redirectTargets = (text, win = false) => [...text.matchAll(/(?:^|[^>])>{1,2}(?:&(?![\d-]))?\s*((?:"[^"]*"|'[^']*'|\\[\s\S]|[^\s;&|<>"'\\])+)/g)]
+// and 2>&1 style copies left out. >&word is a file too (zsh and bash), unless the whole word is a stream number or -
+// (2>&1, >&2, 2>&-): >&1/../.zshrc writes a file.
+const redirectTargets = (text, win = false) => [...text.matchAll(/(?:^|[^>])>{1,2}(?:&(?!(?:\d+|-)(?=$|[\s;&|<>()])))?\s*((?:"[^"]*"|'[^']*'|\\[\s\S]|[^\s;&|<>"'\\])+)/g)]
   .map((m) => words(m[1], win)[0] ?? '').filter((t) => t && t !== '/dev/null');
 
 /** run_command. SAFE runs, ASK needs the user's yes, BLOCK never runs. `exists(path)`, if given, lets a redirect
@@ -557,7 +558,9 @@ export function checkOpen(target, home, { executable = false } = {}) {
   if (/[/\\]|\.\./.test(t)) return verdict(BLOCK, `"${t}" isn't an app name.`);
   // A name with a script's or installer's extension is a file in the folder open runs from (Windows' Start-Process
   // looks there first), not an app. App bundles (Notes.app) and programs (notepad.exe) are still found by name.
-  if (RUNNABLE.test(t) && !/\.(app|exe)$/i.test(t)) return verdict(BLOCK, `${t} is a script, installer or app that would run, so I won't open it. Open it yourself if you trust it.`);
+  // Windows drops trailing dots and spaces from a file name: evil.bat. is evil.bat.
+  const name = t.replace(/[.\s]+$/, '');
+  if (RUNNABLE.test(name) && !/\.(app|exe)$/i.test(name)) return verdict(BLOCK, `${t} is a script, installer or app that would run, so I won't open it. Open it yourself if you trust it.`);
   return verdict(SAFE);
 }
 
