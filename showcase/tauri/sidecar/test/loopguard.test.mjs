@@ -92,7 +92,8 @@ assert.equal(LOOP_LIMIT, 3);
 {
   const side = readFileSync(fileURLToPath(new URL('../sidekick.mjs', import.meta.url)), 'utf8');
   assert.match(side, /\nguardTools\(tools, \{ log: [^\n]*request: \(\) => requestNo/, 'each request (a Classic message or a Live turn) counts from zero');
-  assert.match(side, /tools, system: liveSystem/, 'the Live brain gets the same tools array');
+  // The same (guarded) tool objects, less the ones a Live call doesn't get (NOT_LIVE: ask_agent).
+  assert.match(side, /tools: tools\.filter\(\(t\) => !NOT_LIVE\.has\(t\.name\)\), system: liveSystem/, 'the Live brain gets the same tool objects');
   assert.match(side, /\nguardTools\(tools, \{[^\n]*goals: true/, 'the chat and Live stop failing app steps by goal');
 }
 

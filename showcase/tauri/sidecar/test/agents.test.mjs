@@ -532,4 +532,101 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   assert.equal(op.sub, undefined, 'not a crew specialist');
 }
 
+// ask_agent: start an agent that returns an answer and wait for it inside the same reply, up to a limit; then the
+// answer comes later through the news desk, as for send_agent.
+{
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-askagent-')));
+  const children = [];
+  const fork = () => { const c = new EventEmitter(); Object.assign(c, { sent: [], connected: true, signals: [], send(m) { c.sent.push(m); }, kill(sig) { c.signals.push(sig); } }); children.push(c); return c; };
+  const config = {
+    model: async () => ({ provider: 'anthropic', model: 'm1', route: 'api' }), creds: async () => ({}), allowActions: () => true,
+    image: () => null, open: async () => {}, reveal: async () => {},
+  };
+  const openRule = (p, h, o) => checkOpen(String(p).replace(home, '/Users/ken'), '/Users/ken', o);
+  const mk = (askWaitMs) => createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => Date.now(), askWaitMs });
+  // The child the next launch forks (not an earlier one), once it has been sent its brief.
+  let seen = 0;
+  const started = async () => { for (let i = 0; i < 400 && !(children.length > seen && children.at(-1).sent.length); i++) await new Promise((r) => setTimeout(r, 5)); seen = children.length; return children.at(-1); };
+  const done = (c, report) => { c.emit('message', { t: 'finish', result: { outcome: 'Found it', report, place: null, needs_you: null, files: [] } }); c.emit('message', { t: 'end', ok: true }); c.emit('close', 0, null); };
+
+  // The default limit is the one the user chose: 2 minutes.
+  const { ASK_WAIT_MS } = await import('../agents.mjs');
+  assert.equal(ASK_WAIT_MS, 120_000);
+
+  // Answered in time: the report is the tool's result, and the news desk won't tell it again.
+  let mgr = mk(5_000);
+  const ask = mgr.tools.find((t) => t.name === 'ask_agent');
+  assert.ok(ask, 'ask_agent is a chat tool');
+  assert.ok(mgr.tools.some((t) => t.name === 'send_agent'), 'send_agent stays');
+  let out = ask.execute({ type: 'maker', title: 'Capital', brief: 'What is the capital of Australia?' }, {});
+  let c = await started();
+  done(c, 'The capital of Australia is Canberra.');
+  out = await out;
+  assert.match(out, /Canberra/, 'the answer comes back in the same call');
+  assert.match(out, /use it in your reply/i);
+  const id = out.match(/^(\S+) "Capital" answered/)?.[1];
+  assert.ok(id, 'it names the agent');
+  assert.equal(mgr.get(id).told, true, 'already told: the news desk will not announce it again');
+  assert.equal(mgr.get(id).state, 'done');
+
+  // Forced to return an answer, whatever type it was given.
+  assert.equal(mgr.get(id).returns, 'answer', 'a maker asked something still returns an answer');
+
+  // Too slow: still working, and the answer comes later as news.
+  mgr = mk(60);
+  const ask2 = mgr.tools.find((t) => t.name === 'ask_agent');
+  out = await ask2.execute({ title: 'Flights', brief: 'Cheapest flight to Rome next Friday.' }, {});
+  assert.match(out, /still working/i);
+  assert.match(out, /comes to them on its own/);
+  c = await started();
+  assert.deepEqual(c.signals, [], 'the agent carries on');
+  done(c, 'EUR 89 with Vueling.');
+  await new Promise((r) => setTimeout(r, 300));
+  const late = out.match(/^(\S+) "Flights"/)?.[1];
+  assert.ok(late, 'it names the agent');
+  assert.equal(mgr.get(late).told, false, 'its answer is news for later');
+
+  // It stops to ask for a yes: the wait ends at once.
+  mgr = mk(5_000);
+  const ask3 = mgr.tools.find((t) => t.name === 'ask_agent');
+  out = ask3.execute({ title: 'Tidy', brief: 'Tidy my Downloads folder.' }, {});
+  c = await started();
+  c.emit('message', { t: 'ask', id: 1, question: 'Move 4 files?' });
+  out = await out;
+  assert.match(out, /waiting for Ken's yes/);
+  assert.match(out, /Move 4 files\?/);
+
+  // It fails: what happened, in the same reply.
+  out = ask3.execute({ title: 'Broken', brief: 'Look something up.' }, {});
+  c = await started();
+  c.emit('message', { t: 'end', ok: false, error: 'No network' }); c.emit('close', 1, null);
+  out = await out;
+  assert.match(out, /didn't finish/); assert.match(out, /No network/);
+
+  // The turn is stopped (talking, Esc): the wait ends, the agent keeps working.
+  const ac = new AbortController();
+  out = ask3.execute({ title: 'Long', brief: 'Research something.' }, { signal: ac.signal });
+  c = await started();
+  ac.abort();
+  out = await out;
+  assert.match(out, /still working/i);
+  assert.deepEqual(c.signals, [], 'not stopped');
+
+  // A launch that fails says so, as send_agent does.
+  const cfgOff = config.allowActions;
+  config.allowActions = () => false;
+  await assert.rejects(ask3.execute({ title: 'Nope', brief: 'x' }, {}), /didn't start/);
+  config.allowActions = cfgOff;
+  fs.rmSync(home, { recursive: true, force: true });
+}
+
+// Live calls don't get ask_agent (a 2-minute wait would stall the call); Classic does.
+{
+  const side = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
+  const live = side.slice(side.indexOf('async function liveBrainFor('), side.indexOf('\n}\n', side.indexOf('async function liveBrainFor(')));
+  assert.match(live, /tools: tools\.filter\(\(t\) => !NOT_LIVE\.has\(t\.name\)\)/, 'Live leaves it out');
+  assert.match(side, /const NOT_LIVE = new Set\(\['ask_agent'\]\);/);
+  assert.match(side, /ask_agent/, 'the prompt says when to use it');
+}
+
 console.log('agents tests: passed');
