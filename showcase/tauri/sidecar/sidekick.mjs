@@ -2322,6 +2322,21 @@ function menu() {
   panel();
 }
 
+// A remote connection's own OAuth app, from the Connections tab: its client ID (and secret, if it has one) are saved
+// (mcp.mjs: the secret only in gg's sign-in store), then sign-in opens in the browser with them.
+async function saveMcpClient(name, clientId, clientSecret) {
+  if (!mcp.has(name)) return;
+  try {
+    const r = await mcp.setOAuthClient(name, { clientId, clientSecret });
+    logLine('mcp_client', { name, secret: r.secret });
+  } catch (e) { panelNote(`${name}: ${e.message}`, true); return; }
+  panelNote(`Saved ${name}'s OAuth app. Opening its sign-in in your browser.`);
+  panel();
+  await mcp.login(name, (u) => openUrl(u)).then(() => say(`${name} is connected.`, 'happy'))
+    .catch((e) => { logLine('mcp_panel', { what: 'login', error: String(e?.message ?? e).slice(0, 160) }); say(`${name}'s sign-in didn't finish: ${e.message}`, 'concerned'); });
+  menu();
+}
+
 // ---------- panel ----------
 // The panel that opens from the menu bar or tray icon: what's going on, memory and settings. It asks for the
 // state when it opens and gets it again after each change, at most once per tick, only while it's open.
@@ -3090,6 +3105,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     if (storageKeyProvider(id) !== m.provider) return;
     apiKeyLogin(id, m.key.slice(0, 1000)).then(() => panelNote(signedIn.get(m.provider) ? `${label} is connected.` : `That ${label} key didn't work.`, !signedIn.get(m.provider)))
       .catch((e) => { const p = problem('key', e, { store: KEY_STORE }); panelNote(p.text, true, p); });
+  } else if (m.type === 'panel_mcpclient' && typeof m.name === 'string' && typeof m.clientId === 'string') {
+    // A connection's pre-registered OAuth app (Connections tab): saved, then its sign-in opens. The secret is never logged.
+    saveMcpClient(m.name, m.clientId.slice(0, 400), typeof m.clientSecret === 'string' ? m.clientSecret.slice(0, 1200) : '').catch((e) => console.error('mcp client', e?.message));
   } else if (m.type === 'panel_local_add' && typeof m.label === 'string' && typeof m.baseUrl === 'string') {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));

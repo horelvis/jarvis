@@ -184,3 +184,78 @@ console.log('mcp ok');
   assert.equal(m.has('notes3'), false);
   console.log('mcp tools ok');
 }
+
+// A pre-registered OAuth client (Gmail and others refuse dynamic client registration): the client ID goes in the
+// entry, the secret only into gg's sign-in store, never into mcp.json or the panel state.
+{
+  const HOME2 = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-mcp-oauth-'));
+  process.on('exit', () => fs.rmSync(HOME2, { recursive: true, force: true }));
+  const file = path.join(HOME2, 'mcp.json');
+  const store = new Map(), cleared = [];
+  const authStore = {
+    async get(n) { return store.get(n) ?? {}; },
+    async setClient(n, id, secret) { store.set(n, { clientInformation: { client_id: id, ...(secret ? { client_secret: secret } : {}) } }); },
+    async clear(n) { cleared.push(n); store.delete(n); },
+  };
+  let loginCfg = null, refuse = true;
+  const mgr = {
+    async connectAllDetailed(cfgs) { return cfgs.map((c) => ({ name: c.name, ok: false, toolCount: 0, tools: [], error: 'Requires login.', requiresAuth: true })); },
+    async probe() { return { ok: true, toolCount: 0 }; },
+    async login(c) { loginCfg = c; return refuse ? { ok: false, error: 'Incompatible auth server: does not support dynamic client registration' } : { ok: true, toolCount: 3 }; },
+    async disconnect() {},
+  };
+  const m = createMcp({ file, secrets, manager: mgr, authStore, paths: {} });
+  await m.add({ name: 'gmail', url: 'https://gmailmcp.googleapis.com/mcp/v1' });
+  await m.add({ name: 'local1', command: 'npx', args: ['-y', 'some-mcp-server'] });
+
+  // Signing in without a client: a clear message, and the row asks for its OAuth app.
+  await assert.rejects(m.login('gmail', () => {}), /doesn't let apps register themselves.*Client ID and secret.*Connections/s);
+  let row = m.status().find((s) => s.name === 'gmail');
+  assert.equal(row.state, 'needs-client', 'the row asks for an OAuth app');
+  assert.equal(row.redirect, 'http://localhost:41999/oauth/callback', 'the redirect address to register with the provider');
+  assert.equal(row.clientId, null); assert.equal(row.clientSecret, false);
+  assert.match(m.liveText(), /gmail: needs its OAuth client ID and secret/);
+
+  // Saving the client: ID in the entry, secret in gg's store only, old tokens gone (setClient clears them).
+  const SECRET = 'GOCSPX-very-secret-value';
+  await m.setOAuthClient('gmail', { clientId: ' 123-abc.apps.googleusercontent.com ', clientSecret: SECRET });
+  flushWrites && await flushWrites();
+  const saved = fs.readFileSync(file, 'utf8');
+  assert.ok(!saved.includes(SECRET), 'the secret is never written to mcp.json');
+  assert.deepEqual(JSON.parse(saved).mcpServers.gmail.oauth, { clientId: '123-abc.apps.googleusercontent.com', secret: true });
+  assert.deepEqual(store.get('gmail').clientInformation, { client_id: '123-abc.apps.googleusercontent.com', client_secret: SECRET });
+  row = m.status().find((s) => s.name === 'gmail');
+  assert.equal(row.clientId, '123-abc.apps.googleusercontent.com'); assert.equal(row.clientSecret, true);
+  assert.ok(!JSON.stringify(m.status()).includes(SECRET), 'nor sent to the panel');
+  // gg gets only the client ID (it reads the secret from its own store).
+  assert.deepEqual(toConfig('gmail', JSON.parse(saved).mcpServers.gmail).oauth, { clientId: '123-abc.apps.googleusercontent.com' });
+
+  // Saving again with an empty secret and the same ID keeps the saved secret; a new ID without one drops it.
+  await m.setOAuthClient('gmail', { clientId: '123-abc.apps.googleusercontent.com', clientSecret: '' });
+  assert.equal(store.get('gmail').clientInformation.client_secret, SECRET, 'empty secret, same ID: kept');
+  await m.setOAuthClient('gmail', { clientId: 'public-client', clientSecret: '' });
+  assert.deepEqual(store.get('gmail').clientInformation, { client_id: 'public-client' }, 'a public client has no secret');
+  assert.equal(m.status().find((s) => s.name === 'gmail').clientSecret, false);
+
+  // Checks: a known remote connection, a sane ID, a bounded secret.
+  await assert.rejects(m.setOAuthClient('nope', { clientId: 'x' }), /No connection called nope/);
+  await assert.rejects(m.setOAuthClient('local1', { clientId: 'x' }), /runs on this computer/);
+  for (const bad of ['', '   ', 'has space', 'x'.repeat(301), 'line\nbreak']) await assert.rejects(m.setOAuthClient('gmail', { clientId: bad }), /client ID/i, JSON.stringify(bad));
+  await assert.rejects(m.setOAuthClient('gmail', { clientId: 'ok', clientSecret: 'x'.repeat(1001) }), /secret/i);
+  await assert.rejects(m.setOAuthClient('gmail', { clientId: 'ok', clientSecret: 'a\nb' }), /secret/i);
+
+  // With the client saved, sign-in goes through with it.
+  await m.setOAuthClient('gmail', { clientId: 'cid', clientSecret: 's3' });
+  refuse = false;
+  await m.login('gmail', () => {});
+  assert.deepEqual(loginCfg.oauth, { clientId: 'cid' }, 'sign-in uses the saved client');
+
+  // Removing the connection drops its sign-in record (client, secret and tokens).
+  await m.remove('gmail');
+  assert.deepEqual(cleared, ['gmail']);
+  assert.equal(store.has('gmail'), false);
+  // As before: an imported entry's client ID and callback port still reach gg.
+  assert.deepEqual(toConfig('x', { url: 'https://x.example/mcp', oauth: { clientId: 'abc', callbackPort: 42001 } }).oauth, { clientId: 'abc', callbackPort: 42001 });
+  assert.equal(toConfig('x', { url: 'https://x.example/mcp' }).oauth, undefined);
+  console.log('mcp oauth client ok');
+}

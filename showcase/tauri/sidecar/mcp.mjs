@@ -30,18 +30,31 @@ export function toConfig(name, e = {}) {
   return {
     name, ...(e.url ? { url: e.url } : {}), ...(e.command ? { command: e.command, args: Array.isArray(e.args) ? e.args.map(String) : [] } : {}),
     ...(e.env ? { env: { ...e.env } } : {}), ...(e.headers ? { headers: { ...e.headers } } : {}), ...(transport ? { transport } : {}),
-    ...(e.oauth ? { oauth: e.oauth } : {}), enabled: e.enabled !== false,
+    // OAuth: only what gg reads (a pre-registered client's ID, a callback port). The secret lives in gg's sign-in store.
+    ...(e.oauth?.clientId || e.oauth?.callbackPort ? { oauth: { ...(e.oauth.clientId ? { clientId: e.oauth.clientId } : {}), ...(e.oauth.callbackPort ? { callbackPort: e.oauth.callbackPort } : {}) } } : {}),
+    enabled: e.enabled !== false,
   };
 }
 
 /** One line for a server's command or address, as the user would read it. */
 export const whereOf = (e) => (e.url ? e.url : [e.command, ...(e.args ?? [])].join(' '));
 
+// Where the provider sends the browser back after sign-in (gg's loopback server). A pre-registered OAuth client must
+// list it (Google: a "Desktop app" client takes any localhost port; a "Web application" one needs it as written).
+export const OAUTH_REDIRECT = 'http://localhost:41999/oauth/callback';
+// The sign-in failed because the server won't let apps register themselves (no dynamic client registration).
+const NO_DCR = /does not support dynamic client registration/i;
+// A client ID as providers issue them: printable, no spaces. A secret: printable, bounded.
+const CLIENT_ID = /^[\x21-\x7e]{1,300}$/;
+const CLIENT_SECRET = /^[\x21-\x7e]{0,1000}$/;
+
 // manager: gg's MCPClientManager (a fake in tests). secrets: { get, set, delete } from secrets.mjs.
-export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager = null, loadManager = defaultManager, paths = importPaths(), log = () => {} } = {}) {
-  const live = new Map(); // name → { ok, tools, error, requiresAuth, needsKey }
-  let mgr = manager, started = null;
+// authStore: gg's McpOAuthStore (~/.gg/mcp-auth.json, 0600): sign-in tokens and pre-registered OAuth clients.
+export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager = null, loadManager = defaultManager, authStore = null, loadAuthStore = defaultAuthStore, paths = importPaths(), log = () => {} } = {}) {
+  const live = new Map(); // name → { ok, tools, error, requiresAuth, needsKey, needsClient }
+  let mgr = manager, auth = authStore, started = null;
   const getManager = async () => (mgr ??= await loadManager());
+  const getAuth = async () => (auth ??= await loadAuthStore());
   const read = () => { const j = readJson(file, { backup: true }); return j && typeof j.mcpServers === 'object' && j.mcpServers ? j : { mcpServers: {} }; };
   const write = (j) => writeJson(file, j, { backup: true });
   const secretName = (server, key) => `mcp-${createHash('sha256').update(`${server}\0${key}`).digest('hex').slice(0, 16)}`;
@@ -112,7 +125,30 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     for (const field of ['env', 'headers']) for (const [k, v] of Object.entries(e[field] ?? {})) if (isSecretMark(v)) await secrets.delete(secretName(name, `${field}:${k}`)).catch(() => {});
     delete j.mcpServers[name];
     await write(j);
+    // Its sign-in record too: tokens, and a pre-registered client's ID and secret.
+    if (e.url) await (await getAuth()).clear(name).catch((err) => log('mcp_auth_clear', { name, error: String(err?.message ?? err) }));
     return true;
+  }
+
+  /** A pre-registered OAuth client for a remote server (for servers that won't let apps register themselves).
+   * The ID goes in the entry; the secret only into gg's sign-in store. An empty secret with the same ID keeps the
+   * saved one; with a new ID it means a public client (no secret). Saving drops old sign-in tokens. */
+  async function setOAuthClient(name, { clientId, clientSecret = '' } = {}) {
+    const j = read(), e = j.mcpServers[name];
+    if (!e) throw new Error(`No connection called ${name}.`);
+    if (!e.url) throw new Error(`${name} runs on this computer, so it has no sign-in.`);
+    const id = typeof clientId === 'string' ? clientId.trim() : '';
+    if (!CLIENT_ID.test(id)) throw new Error('That client ID looks wrong: paste it as the provider shows it (no spaces).');
+    let secret = typeof clientSecret === 'string' ? clientSecret.trim() : '';
+    if (!CLIENT_SECRET.test(secret)) throw new Error('That client secret looks wrong: paste it as the provider shows it (no spaces).');
+    const store = await getAuth();
+    if (!secret && e.oauth?.clientId === id) secret = (await store.get(name))?.clientInformation?.client_secret ?? '';
+    await store.setClient(name, id, secret || undefined);
+    e.oauth = { ...(e.oauth?.callbackPort ? { callbackPort: e.oauth.callbackPort } : {}), clientId: id, ...(secret ? { secret: true } : {}) };
+    await write(j);
+    const l = live.get(name);
+    if (l?.needsClient) live.set(name, { ...l, needsClient: false, requiresAuth: true, error: 'Requires login.' });
+    return { clientId: id, secret: !!secret };
   }
 
   async function setEnabled(name, on) {
@@ -132,7 +168,14 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     if (!e.url) throw new Error(`${name} runs on this computer, so it has no sign-in.`);
     const { cfg } = await resolved(name, e);
     const r = await (await getManager()).login(cfg, onUrl);
-    if (!r.ok) throw new Error(r.error || 'Sign-in didn\'t finish.');
+    if (!r.ok) {
+      const error = r.error || 'Sign-in didn\'t finish.';
+      if (NO_DCR.test(error)) {
+        live.set(name, { ok: false, tools: [], error, requiresAuth: true, needsClient: true });
+        throw new Error(`${name} doesn't let apps register themselves, so it needs its own OAuth app: create one with the provider, then add its Client ID and secret on the Abilities page's Connections tab (${name}'s row, OAuth app).`);
+      }
+      throw new Error(error);
+    }
     return connect(name, e);
   }
 
@@ -140,14 +183,16 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
   function status() {
     return Object.entries(read().mcpServers).map(([name, e]) => {
       const l = live.get(name), on = e.enabled !== false;
-      const state = !on ? 'off' : !l ? (started ? 'connecting' : 'idle') : l.ok ? 'connected' : l.needsKey ? 'needs-key' : l.requiresAuth ? 'needs-login' : 'error';
-      return { name, remote: !!e.url, where: whereOf(e), enabled: on, state, toolCount: l?.ok ? l.tools.length : 0, error: l && !l.ok ? l.error : null };
+      const state = !on ? 'off' : !l ? (started ? 'connecting' : 'idle') : l.ok ? 'connected' : l.needsKey ? 'needs-key' : l.needsClient ? 'needs-client' : l.requiresAuth ? 'needs-login' : 'error';
+      // A remote server's OAuth app: its client ID and whether a secret is saved (never the secret itself).
+      const oauth = e.url ? { redirect: OAUTH_REDIRECT, clientId: e.oauth?.clientId ?? null, clientSecret: !!e.oauth?.secret } : {};
+      return { name, remote: !!e.url, where: whereOf(e), enabled: on, state, toolCount: l?.ok ? l.tools.length : 0, error: l && !l.ok ? l.error : null, ...oauth };
     });
   }
   /** One line per enabled server for the live state ('' when there are none). */
   function liveText() {
     const rows = status().filter((s) => s.enabled);
-    return rows.map((s) => `- ${s.name}: ${s.state === 'connected' ? `connected, ${s.toolCount} tool${s.toolCount === 1 ? '' : 's'}` : s.state === 'needs-login' ? "needs sign-in (the Abilities page's Connections tab)" : s.state === 'needs-key' ? `needs a key (${s.error})` : s.state === 'error' ? `not working: ${String(s.error ?? '').slice(0, 120)}` : 'not connected yet'}`).join('\n');
+    return rows.map((s) => `- ${s.name}: ${s.state === 'connected' ? `connected, ${s.toolCount} tool${s.toolCount === 1 ? '' : 's'}` : s.state === 'needs-login' ? "needs sign-in (the Abilities page's Connections tab)" : s.state === 'needs-client' ? "needs its OAuth client ID and secret (the Abilities page's Connections tab)" : s.state === 'needs-key' ? `needs a key (${s.error})` : s.state === 'error' ? `not working: ${String(s.error ?? '').slice(0, 120)}` : 'not connected yet'}`).join('\n');
   }
 
   /** A server's tools: [{ name, description, schema, annotations }], optionally only those matching query. */
@@ -180,10 +225,15 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     return out;
   }
 
-  return { ready, probe, add, remove, setEnabled, login, status, liveText, tools, tool, importable, has: (name) => !!read().mcpServers[name], dispose: async () => { await mgr?.dispose?.().catch(() => {}); } };
+  return { ready, probe, add, remove, setEnabled, setOAuthClient, login, status, liveText, tools, tool, importable, has: (name) => !!read().mcpServers[name], dispose: async () => { await mgr?.dispose?.().catch(() => {}); } };
 }
 
 // gg's client, loaded only when a connection is first needed.
+async function defaultAuthStore() {
+  const { McpOAuthStore } = await import('@kenkaiiii/ggcoder/mcp');
+  return new McpOAuthStore();
+}
+
 async function defaultManager() {
   const { MCPClientManager } = await import('@kenkaiiii/ggcoder/mcp');
   return new MCPClientManager();
