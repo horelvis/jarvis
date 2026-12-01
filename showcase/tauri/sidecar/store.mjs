@@ -3,7 +3,7 @@
 // and a file that fails to parse is kept aside as *.corrupt-<time> instead of being overwritten.
 import { dataPaths, jarvisDir } from './datadir.mjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -13,7 +13,10 @@ export const DIR = dataPaths().dir;
 const SESSIONS = path.join(DIR, 'sessions');
 const MEMORY = path.join(DIR, 'memory.json');
 const SESSION_FILE = /^\d{8}-\d{6}-[a-z0-9]{6}\.json$/;
-const KEEP_SESSIONS = 60;
+// A Live call's id ends in lv + 4 hex (still a session name; a Classic id is all hex), so listing tells the two kinds
+// apart without reading them.
+const LIVE_FILE = /-lv[0-9a-f]{4}\.json$/;
+const KEEP_SESSIONS = 60; // per kind: many Live calls never push the Classic conversation out
 
 const chains = new Map();
 /** Atomic JSON write. `backup` keeps the previous version as <file>.bak. */
@@ -68,13 +71,16 @@ export function newSession(provider, model) {
   return { version: 1, id: `${stamp(now)}-${randomBytes(3).toString('hex')}`, startedAt: now.getTime(), lastActiveAt: now.getTime(), provider, model, messages: [] };
 }
 
+const sessionNames = async () => { try { return (await fs.readdir(SESSIONS)).filter((n) => SESSION_FILE.test(n)).sort(); } catch { return []; } };
+const sessionNamesSync = () => { try { return readdirSync(SESSIONS).filter((n) => SESSION_FILE.test(n)).sort(); } catch { return []; } };
+
 export async function loadLatestSession() {
-  let names = [];
-  try { names = (await fs.readdir(SESSIONS)).filter((n) => SESSION_FILE.test(n)).sort().reverse(); } catch { return null; }
+  const names = (await sessionNames()).filter((n) => !LIVE_FILE.test(n)).reverse();
   for (const n of names.slice(0, 5)) {
     const s = readJson(path.join(SESSIONS, n));
-    // A Get to Know Me chat is its own conversation: the one from before it carries on.
-    if (s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro') return s;
+    // A Get to Know Me chat is its own conversation: the one from before it carries on. Live calls are kept apart
+    // (their own transcript shape), and Classic never resumes one.
+    if (s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro' && s.kind !== 'live') return s;
   }
   return null;
 }
@@ -83,15 +89,94 @@ export const saveSession = (s) => (s?.messages.length ? writeJson(path.join(SESS
 
 /** Keeps the newest sessions. Only touches files this module names, in this folder. */
 export async function pruneSessions() {
-  let names;
-  try { names = (await fs.readdir(SESSIONS)).filter((n) => SESSION_FILE.test(n)).sort(); } catch { return; }
-  const drop = names.slice(0, Math.max(0, names.length - KEEP_SESSIONS));
+  const names = await sessionNames();
+  const keepNewest = (list) => list.slice(0, Math.max(0, list.length - KEEP_SESSIONS));
+  const drop = [...keepNewest(names.filter((n) => !LIVE_FILE.test(n))), ...keepNewest(names.filter((n) => LIVE_FILE.test(n)))];
   if (!drop.length) return;
   console.error(`[store] pruning ${drop.length} old session(s), keeping ${KEEP_SESSIONS}`);
   for (const n of drop) {
     await fs.unlink(path.join(SESSIONS, n)).catch(() => {});
     await fs.unlink(path.join(SESSIONS, n.replace(/\.json$/, '.folded.jsonl'))).catch(() => {});
   }
+}
+
+// ---------- Live calls ----------
+// Each Live call is its own session file (kind 'live'), written when it ends (and on quit, with what was said so far),
+// in the call's transcript shape (livecall.mjs). learned: whether its memory pass has run; one cut off by quitting runs
+// at the next start (pendingLiveSessions).
+
+/** Saves a call's transcript; returns the session at once (its write is queued, flushWrites waits for it). */
+export function saveLiveSession(messages, { why = '', model = null, startedAt, now = Date.now() } = {}) {
+  const s = { ...newSession('gemini', model), kind: 'live', why, learned: false, messages };
+  s.id = `${stamp(new Date(now))}-lv${randomBytes(2).toString('hex')}`;
+  s.startedAt = startedAt ?? now; s.lastActiveAt = now;
+  if (messages.length) writeJson(path.join(SESSIONS, `${s.id}.json`), s);
+  return s;
+}
+
+/** Marks a Live session's memory pass as done (after its first write has landed). */
+export async function markLearned(id) {
+  if (!/^\d{8}-\d{6}-lv[0-9a-f]{4}$/.test(String(id))) return;
+  const file = path.join(SESSIONS, `${id}.json`);
+  await chains.get(file);
+  const s = readJson(file);
+  if (s?.kind === 'live' && !s.learned) await writeJson(file, { ...s, learned: true });
+}
+
+const heardChars = (messages) => messages.filter((m) => m.role === 'user' && typeof m.content === 'string').reduce((n, m) => n + m.content.length, 0);
+/** Live calls whose memory pass never ran and where he said at least minChars, oldest first. */
+export async function pendingLiveSessions(minChars = 0) {
+  const out = [];
+  for (const n of (await sessionNames()).filter((x) => LIVE_FILE.test(x))) {
+    const s = readJson(path.join(SESSIONS, n));
+    if (s?.kind === 'live' && s.learned === false && Array.isArray(s.messages) && heardChars(s.messages) >= minChars) out.push(s);
+  }
+  return out;
+}
+
+// ---------- the recap a Live call starts with ----------
+const RECAP_LINE = 300;
+const clipLine = (t, n = RECAP_LINE) => { const x = String(t).replace(/\s+/g, ' ').trim(); return x.length > n ? `${x.slice(0, n)}…` : x; };
+const partsText = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.filter((p) => p?.type === 'text' && p.text !== SHOT).map((p) => p.text).join(' ') : '');
+/** A session's turns: his words, and hers with the names of the tools she used (never what they returned). */
+function turnsOf(messages, clean) {
+  const turns = [];
+  for (const m of messages) {
+    if (m.role === 'user') {
+      if (isSummary(m)) continue;
+      const t = clipLine(clean(partsText(m.content)));
+      if (t && !t.startsWith('(')) turns.push({ who: 'user', text: t, tools: [] }); // (…): a system turn, not his words
+    } else if (m.role === 'assistant') {
+      const parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content ?? [];
+      const text = parts.filter((p) => p?.type === 'text').map((p) => p.text).join(' ').trim();
+      const tools = parts.filter((p) => p?.type === 'tool_call' && p.name).map((p) => p.name);
+      if (!text && !tools.length) continue;
+      const last = turns.at(-1);
+      if (last?.who === 'jarvis') { last.text = clipLine([last.text, text].filter(Boolean).join(' ')); last.tools.push(...tools); }
+      else turns.push({ who: 'jarvis', text: clipLine(text), tools });
+    }
+  }
+  return turns;
+}
+
+/**
+ * The last turns said lately, Live or Classic, newest last: from the newest few sessions of each kind active since
+ * `since`, in the order they were last active. clean: strips app notes from his words (intro.mjs stripNote).
+ */
+export function recentTurns({ since = Date.now() - 864e5, max = 12, clean = (t) => t } = {}) {
+  const names = sessionNamesSync().reverse();
+  const pick = [...names.filter((n) => !LIVE_FILE.test(n)).slice(0, 3), ...names.filter((n) => LIVE_FILE.test(n)).slice(0, max)];
+  const sessions = pick.map((n) => readJson(path.join(SESSIONS, n)))
+    .filter((s) => s?.version === 1 && Array.isArray(s.messages) && s.kind !== 'intro' && (s.lastActiveAt ?? 0) >= since)
+    .sort((a, b) => a.lastActiveAt - b.lastActiveAt);
+  return sessions.flatMap((s) => turnsOf(s.messages, clean)).slice(-max);
+}
+
+/** The recap section for the Live prompt; '' when there's nothing. */
+export function recapText(turns, name = 'User') {
+  if (!turns.length) return '';
+  const line = (t) => `- ${t.who === 'user' ? name : 'You'}: ${[t.text, t.tools.length ? `(used ${[...new Set(t.tools)].join(', ')})` : ''].filter(Boolean).join(' ')}`;
+  return `What you talked about lately (most recent last):\n${turns.map(line).join('\n')}`;
 }
 
 /** Keeps the raw turns a summary replaced, on this computer only, next to their session. */
