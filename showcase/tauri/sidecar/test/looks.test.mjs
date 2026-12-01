@@ -107,6 +107,12 @@ assert.ok(!looks.some((m) => m[1] === 'ken'), 'Ken is not a pickable look');
   assert.match(kit, /\|\| drawn\(look\)\?\.image\) return;/, 'robots have their own hands: no pixel mitts');
   delete globalThis.Image;
 }
+// The panel's header shows the picked look's name (Max, Sarah, JARVIS…), from the state the sidecar sends.
+{
+  const panel = src('../../../panel/panel.js'), head = panel.slice(panel.indexOf('  function head()'), panel.indexOf('\n  }\n', panel.indexOf('  function head()')));
+  assert.match(head, /\$\('title'\)\.textContent = state\.name \|\| 'Jarvis';/, 'the header names the look');
+  assert.match(side, /looks: LOOKS\.map\(\(\[id, label\]\) => \[id, label\]\), name: lookName\(\)/, 'the panel state carries the look\'s name');
+}
 console.log('looks tests: passed');
 
 // Regression: a selected stage canvas showed as a grey box around Jarvis (WebKit tints selected canvases).

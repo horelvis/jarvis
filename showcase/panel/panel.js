@@ -215,6 +215,8 @@
     const now = $('now');
     now.replaceChildren(el('b', { textContent: s.text }), state.model ? ` · ${state.model.name}` : s.state === 'off' ? ' · Sign in on the Model page' : '');
     now.title = now.textContent;
+    // The header names whoever was picked on the Appearance page (its look is also its name).
+    $('title').textContent = state.name || 'Jarvis';
     $('ver').textContent = `v${state.version}`;
     updateButton();
     react();
