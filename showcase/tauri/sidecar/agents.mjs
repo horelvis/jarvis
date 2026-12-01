@@ -48,6 +48,16 @@ const START_AGENT = /\b(send|create|start|spawn|launch|spin up|fire up|kick off|
 const BACKGROUND = /\b(do|run|make|build|write|research|handle|work on|keep going|go|find|tidy|sort)\b[^.?!]{0,60}\bin the background\b|\bbackground agents?\b/i;
 export const wantsAgent = (text) => { const t = String(text ?? ''); return !ASKS_ABOUT.test(t) && (START_AGENT.test(t) || BACKGROUND.test(t)); };
 
+// The panel's Agents tab (Abilities): what each row shows, never the brief. Working and waiting ones first, newest
+// first, then the rest by when they ended; ones removed from the panel are left out (their folders stay).
+export const AGENT_STATE_LABELS = { working: 'Working', waiting: 'Waiting for your yes', done: 'Done', failed: 'Failed', stopped: 'Stopped' };
+export function panelAgents(list) {
+  const live = (a) => a.state === 'working' || a.state === 'waiting';
+  return list.filter((a) => !a.hidden && AGENT_STATE_LABELS[a.state])
+    .sort((a, b) => live(b) - live(a) || (live(a) ? (b.started ?? 0) - (a.started ?? 0) : (b.ended ?? b.started ?? 0) - (a.ended ?? a.started ?? 0)))
+    .map((a) => ({ id: a.id, title: a.title, state: a.state, label: AGENT_STATE_LABELS[a.state], started: a.started ?? null, sub: a.subLabel ?? null, live: live(a) }));
+}
+
 /** The Agents part of the live state: running and waiting ones, and those that ended in the last day. '' when none. */
 export function liveAgentsText(list, { now = Date.now(), userName = 'The user' } = {}) {
   const shown = list.filter((a) => a.state === 'working' || a.state === 'waiting' || (a.ended && now - a.ended < 24 * 3600_000))
@@ -517,6 +527,15 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     return true;
   }
   function dismiss(id) { const a = agents.get(String(id)); if (!a) return; a.seen = true; if (!procs.has(a.id)) saveState(a); }
+  // The panel's Remove: off its list for good (and dismissed, like the overlay's X). Its folder, files and history
+  // stay in ~/Jarvis/Agents, and it can still be continued or reported on. Not while it works: stop it first.
+  async function remove(id) {
+    const a = agents.get(String(id));
+    if (!a || procs.has(a.id)) return false;
+    a.hidden = true; a.seen = true;
+    await saveState(a);
+    return true;
+  }
 
   async function steer(id, message) {
     const a = agents.get(String(id)), p = procs.get(String(id));
@@ -577,8 +596,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   ];
 
   return {
-    tools, loaded, check, stop, answer, openFile, openFolder, dismiss, steer, report,
-    start, get: (id) => agents.get(String(id)), list: () => [...agents.values()],
+    tools, loaded, check, stop, answer, openFile, openFolder, dismiss, remove, steer, report,
+    start, panelList: () => panelAgents([...agents.values()]), get: (id) => agents.get(String(id)), list: () => [...agents.values()],
     running: () => running().length,
     news: () => agentNews([...agents.values()], { launchAt }),
     markTold: (ids) => { for (const id of ids ?? []) { const a = agents.get(String(id)); if (a && a.told === false) { a.told = true; saveState(a); } } },

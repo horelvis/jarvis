@@ -738,8 +738,12 @@ tools.push({
 // Background agents (agents.mjs): each runs in its own process on the model picked when it starts.
 let turnImage = null; // the picture sent with the request being answered, for send_agent's "snap"
 const skillsUsed = new Set(); // skills followed during the request being answered (the learning pass may improve one)
+// The panel's Agents tab stays live: its state goes again whenever an agent starts, asks, resumes or ends (not on
+// every progress step).
+const agentStates = new Map();
+const agentsUi = (m) => { ui(m); const a = m.kind === 'agents' ? m.e?.agent : null; if (a?.id && agentStates.get(a.id) !== a.state) { agentStates.set(a.id, a.state); panel(); } };
 const agents = createAgents({
-  fork, ui, root: agentsRoot(), userName, runner: fileURLToPath(new URL('./agentrun.mjs', import.meta.url)),
+  fork, ui: agentsUi, root: agentsRoot(), userName, runner: fileURLToPath(new URL('./agentrun.mjs', import.meta.url)),
   safety: { checkRead, checkWrite: (p, h, o = {}) => checkWrite(p, h, { ...o, readOnly: rawDirs() }), checkOpen, checkLink }, log: (kind, data) => { logLine(kind, data); if (kind === 'agent_end') panel(); }, // a scheduled job's row shows how its run went
   config: {
     model: agentModel, subagent: (name) => { const s = config.subagents ? findSubagent(name, crewNow()) : null; return s ? { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot } : null; }, userWords: () => turnWords, openUrl: (u) => openUrl(u), creds: (m) => credsFor(m.provider, m.model), allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, readOnly: rawDirs, image: () => turnImage,
@@ -2408,6 +2412,8 @@ function panelState() {
     usage: usageToday.requests ? { requests: usageToday.requests, tokens: usageToday.tokens } : null,
     facts: listFacts().slice().reverse().map((f) => ({ id: f.id, text: f.text })),
     jobs: listJobs().map(jobRow),
+    // The Agents tab (Abilities): each one's title, state, start and specialist; never its brief.
+    agents: agents.panelList(),
     connections: mcp.status(),
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description, readonly: !!k.readonly })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
@@ -2722,6 +2728,19 @@ async function onMenu(id, via) {
     menu();
   }
   else if (id === 'askconnect') await typeToAsk({ value: 'Connect my ' });
+  else if (id === 'askagent') await typeToAsk({ value: 'Send an agent to ' });
+  // Background agents, from the Abilities page's Agents tab. Remove (asked first in the panel) only takes it off the
+  // list: its folder stays. Report comes back to the panel, shown under its row.
+  else if (/^agent:(folder|report|stop|remove):a[0-9a-z]{1,8}$/.test(id)) {
+    const [, what, aid] = id.split(':');
+    const a = agents.get(aid);
+    if (!a) return;
+    if (what === 'folder') await agents.openFolder(aid, { files: true }).catch((e) => panelNote(`Couldn't open its folder: ${e.message}`, true));
+    else if (what === 'report') { const text = await agents.report(aid).catch((e) => `Couldn't read its report: ${e.message}`); if (panelOpen) send({ type: 'panel', msg: { kind: 'agent_report', id: aid, text } }); }
+    else if (what === 'stop') { const ok = agents.stop(aid); panelNote(ok ? `Stopping “${a.title}”. What it made so far stays in its folder.` : `“${a.title}” isn't working.`, !ok); }
+    else if (await agents.remove(aid)) { panelNote(`Removed “${a.title}” from the list. Its folder stays in Jarvis/Agents.`); menu(); }
+    else panelNote(`“${a.title}” is still working: stop it first.`, true);
+  }
   else if (id === 'engram') { if (!engram) return; config.engram = !engramOn(); saveConfig(); mirrorSoon(); logLine('engram', { on: engramOn() }); menu(); }
   else if (id === 'learnskills') { config.learnSkills = config.learnSkills === false; saveConfig(); if (!config.learnSkills) dropLearn(); menu(); }
   else if (id === 'morningbrief') { config.morningBrief = !config.morningBrief; saveConfig(); menu(); }

@@ -16,7 +16,7 @@
   let state = null, tab = 'home', deferred = false;
   // What's open in the panel itself: a key field (provider id, 'fish' or 'gemini'), the row action waiting for its
   // Confirm, each long list's page (pg) and how many rows fit on one (per, measured), Memory's tab and its search.
-  const ui = { key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set() };
+  const ui = { report: null, key: null, kind: {}, arm: null, add: { label: '', url: '', key: '', images: false }, addSent: null, pg: {}, per: {}, base: {}, rec: null, mtab: 'facts', tabs: {}, q: '', bindShown: new Set() };
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
@@ -442,12 +442,13 @@
     ];
   }
   // ---------------------------------------------------------------- Abilities
-  // What I can do beyond talking, a tab each: skills I know, apps I'm connected to, and what I do on my own.
-  const ABILITY_TABS = [['skills', 'Skills'], ['connections', 'Connections'], ['routines', 'Routines']];
+  // What I can do beyond talking, a tab each: skills I know, apps I'm connected to, what I do on my own, and my
+  // background agents.
+  const ABILITY_TABS = [['skills', 'Skills'], ['connections', 'Connections'], ['routines', 'Routines'], ['agents', 'Agents']];
   function abilitiesPage() {
     const t = pageTab('abilities', ABILITY_TABS);
     const head = el('div', { className: 'mhead' }, tabRow('Abilities', 'ab-panel', ABILITY_TABS, t, (id) => { ui.tabs.abilities = id; }));
-    const { body, foot: end } = t === 'connections' ? connectionsTab() : t === 'routines' ? routinesTab() : skillList();
+    const { body, foot: end } = t === 'connections' ? connectionsTab() : t === 'routines' ? routinesTab() : t === 'agents' ? agentsTab() : skillList();
     return [head, tabPanel('ab-panel', t, ...body), end];
   }
   // How-tos I learned (by asking me to remember how, or on my own after a long task that worked). View opens the file;
@@ -973,6 +974,38 @@
       foot: foot(btn('Connect an app', () => act('askconnect', true), { k: 'askconnect' }), nav),
     };
   }
+  // Background agents (sidecar agents.mjs): working and waiting ones first, then the earlier ones. Each opens its
+  // folder, shows its report under the row (what it was asked, what it did, its files), stops while it works, or
+  // leaves the list (Remove, asked first: its folder stays). New agent opens the ask field, like Connect an app.
+  const startedAt = (t) => {
+    if (!t) return '';
+    const d = new Date(t), today = d.toDateString() === new Date().toDateString();
+    return `Started ${d.toLocaleString([], today ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`;
+  };
+  function agentsTab() {
+    const list = state.agents ?? [];
+    if (ui.report && !list.some((a) => a.id === ui.report.id)) ui.report = null;
+    const { box, nav } = paged('agents', list, (a) => {
+      const open = ui.report?.id === a.id, rk = `agent:report:${a.id}`;
+      return el('li', { className: `item mem${open ? ' open' : ''}` },
+        el('span', { className: 'text', dir: 'auto', title: a.title }, a.title,
+          el('small', { className: a.state === 'failed' ? 'late' : '', textContent: [a.label, startedAt(a.started), a.sub].filter(Boolean).join(' · ') })),
+        el('span', { className: 'row-btns' },
+          link('Open folder', () => act(`agent:folder:${a.id}`, true), { k: `agent:folder:${a.id}`, aria: `Open the folder of ${a.title}` }),
+          link(open ? 'Hide report' : 'Report', () => { if (open) { ui.report = null; render(rk); } else act(rk); }, { k: rk, aria: `${open ? 'Hide' : 'Show'} the report of ${a.title}` }),
+          a.live ? link('Stop', () => act(`agent:stop:${a.id}`), { k: `agent:stop:${a.id}`, danger: true, aria: `Stop ${a.title}` })
+            : armed('Remove', 'Confirm', `agent:remove:${a.id}`, `agent:remove:${a.id}`, `Remove ${a.title} from the list (its folder stays)`)),
+        open ? el('pre', { className: 'agent-report', dir: 'auto', tabIndex: 0, textContent: ui.report.text, 'data-anim': `report-${a.id}` }) : null);
+    }, { label: 'Agents', empty: 'No agents yet. Press New agent, or ask me to send one.', pin: ui.report ? list.findIndex((a) => a.id === ui.report.id) : -1 });
+    return {
+      body: [group(null, 'Helpers that work on their own, each in its own folder.', null),
+        state.actions ? null : el('div', { className: 'setting' },
+          el('span', {}, 'Agents need Allow file edits & commands', el('small', { className: 'wrap', textContent: 'Without it they can’t start.' })),
+          link('Open General', () => show('general'), { k: 'agents-general', aria: 'Open the General page to allow file edits and commands' })),
+        el('div', { className: 'group paged' }, box)],
+      foot: foot(btn('New agent', () => act('askagent', true), { k: 'askagent' }), nav),
+    };
+  }
   // What I may do, and when I start.
   // Protected apps (sidecar handsgate.mjs): how far my hands go in terminals, code editors, password managers and
   // system settings, and the apps allowed always, each removable.
@@ -1329,6 +1362,7 @@
     }
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
     else if (m.kind === 'brain') onBrain(m);
+    else if (m.kind === 'agent_report') { ui.report = { id: String(m.id), text: String(m.text ?? '') }; render(`agent:report:${m.id}`); }
     else if (m.kind === 'copied' && m.which === 'problem') note(m.ok ? 'Copied the error details. Paste them into your report.' : "Couldn't copy the error details. Try Save diagnostics.", !m.ok);
     else if (m.kind === 'copied') {
       if (!m.ok && state?.bind?.[m.which]) { ui.bindShown.add(m.which); render(`bind-${m.which}`); }
@@ -1381,6 +1415,10 @@
         { id: 'j4d5e6f', title: 'Tidy Downloads', paused: true, next: 'Paused', repeat: 'Fri', last: "Didn't run: Allow File Edits & Commands is off", bad: true }],
       skills: [{ slug: 'export-figma-frames', name: 'Export Figma frames', description: 'When they want frames out of Figma as PNGs at 2x.' },
         { slug: 'weekly-invoice', name: 'Weekly invoice', description: 'When making the Friday invoice in Numbers from the hours sheet.' }], learnSkills: true,
+      agents: [{ id: 'a3d', title: 'Tidy Downloads', state: 'waiting', label: 'Waiting for your yes', started: at - 4 * 60e3, sub: null, live: true },
+        { id: 'a2c', title: 'Flights to Tokyo', state: 'working', label: 'Working', started: at - 9 * 60e3, sub: 'Scout', live: true },
+        { id: 'a4e', title: 'Pitch slides', state: 'failed', label: 'Failed', started: at - 3 * 3600e3, sub: 'Writer', live: false },
+        { id: 'a1b', title: 'Woof page', state: 'done', label: 'Done', started: at - 26 * 3600e3, sub: null, live: false }],
       connections: [{ name: 'linear', remote: true, where: 'https://mcp.linear.app/mcp', enabled: true, state: 'connected', toolCount: 23, error: null },
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: 'Requires login.' },
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
@@ -1417,7 +1455,7 @@
       intro: false,
     };
     if (q.has('busy')) Object.assign(s, { busy: true, status: { state: 'busy', text: 'Reading notes.md' } });
-    if (q.has('empty')) Object.assign(s, { recent: [], facts: [], commitments: [], jobs: [], skills: [], connections: [], usage: null });
+    if (q.has('empty')) Object.assign(s, { recent: [], facts: [], commitments: [], jobs: [], skills: [], connections: [], agents: [], usage: null });
     if (q.has('many')) {
       const things = ['Prefers short answers', 'Drinks oat flat whites', 'Works late on Thursdays', 'Has a cat called Miso', 'Training for a 10k in March', 'Learning Japanese', 'Uses Figma for design', 'Ships on Fridays', 'Allergic to peanuts', 'Sister is called Ana'];
       s.facts = Array.from({ length: 100 }, (_, i) => ({ id: `f${i}`, text: `${things[i % things.length]}${i >= things.length ? ` (${Math.floor(i / things.length) + 1})` : ''}` }));
@@ -1474,9 +1512,10 @@
       if (s.voice && id.startsWith('speechlang:')) { s.voice.lang = id.slice(11); s.voice.langOnline = ['ar-SA', 'he-IL'].includes(s.voice.lang) ? true : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (s.voice && id.startsWith('listensecs:')) { s.voice.listenSecs = Number(id.slice(11)); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       // Removing a row (a skill, connection, job, fact or commitment) comes back as new state, as from the sidecar.
-      const gone = [[/^skill:forget:(.+)$/, 'skills', (x, v) => x.slug === v], [/^mcp:remove:(.+)$/, 'connections', (x, v) => x.name === v], [/^job:remove:(.+)$/, 'jobs', (x, v) => x.id === v],
+      const gone = [[/^skill:forget:(.+)$/, 'skills', (x, v) => x.slug === v], [/^mcp:remove:(.+)$/, 'connections', (x, v) => x.name === v], [/^job:remove:(.+)$/, 'jobs', (x, v) => x.id === v], [/^agent:remove:(.+)$/, 'agents', (x, v) => x.id === v],
         [/^forget:(.+)$/, 'facts', (x, v) => x.id === v], [/^(?:done|drop):(.+)$/, 'commitments', (x, v) => x.id === v]].find(([re]) => re.test(id));
       if (gone) { const v = id.match(gone[0])[1]; s[gone[1]] = s[gone[1]].filter((x) => !gone[2](x, v)); setTimeout(() => window.__panel({ kind: 'state', state: s }), Number(q.get('lag') ?? 120)); }
+      if (id.startsWith('agent:report:')) setTimeout(() => window.__panel({ kind: 'agent_report', id: id.slice(13), text: `${id.slice(13)} "Woof page" (maker): done.\n## Run 1 · 2026-11-13 14:05 · done\nAsked: A landing page for Woof & Co, blue theme.\nOutcome: Made the landing page.\nFiles:\nfiles/index.html\nfiles/style.css` }), 120);
       if (id.startsWith('look:')) { s.look = id.slice(5); s.name = s.looks.find(([v]) => v === s.look)?.[1] ?? s.name; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       return null;
     };
