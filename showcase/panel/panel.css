@@ -293,6 +293,10 @@ html, body { height: 100%; background: transparent; }
 .body select:focus-visible { outline: none; }
 .keyform { display: flex; gap: 6px; }
 .keyform[hidden] { display: none; }
+.oauthform { display: grid; gap: 6px; margin-top: 6px; }
+.oauthform[hidden] { display: none; }
+.oauthform .hint { margin: 0; font-size: var(--t-body); line-height: 1.4; color: var(--ink-3); overflow-wrap: break-word; }
+.oauthform code { user-select: all; -webkit-user-select: all; word-break: break-all; }
 .keykinds { display: grid; gap: 6px; }
 .keykinds[hidden] { display: none; }
 .ok { display: inline-flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: var(--t-body); line-height: 1.25; white-space: nowrap; }
