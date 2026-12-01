@@ -956,20 +956,44 @@
   }
   // Apps and services I use through their MCP servers. They're added by asking me (I find the server, ask before
   // connecting, and take any key in the chat input); here they're switched off, signed in to or removed.
-  const CONN_STATE = { connected: (x) => `Connected · ${x.toolCount} tool${x.toolCount === 1 ? '' : 's'}`, 'needs-login': () => 'Needs sign-in', 'needs-key': (x) => `Needs a key${x.error ? ` (${x.error.replace(/^needs /, '')})` : ''}`,
+  const CONN_STATE = { connected: (x) => `Connected · ${x.toolCount} tool${x.toolCount === 1 ? '' : 's'}`, 'needs-login': () => 'Needs sign-in', 'needs-client': () => 'Needs its OAuth app', 'needs-key': (x) => `Needs a key${x.error ? ` (${x.error.replace(/^needs /, '')})` : ''}`,
     error: (x) => `Not working: ${x.error ?? 'no answer'}`, off: () => 'Off', connecting: () => 'Connecting…', idle: () => 'Not connected yet' };
+  // A remote connection's own OAuth app, for servers that won't let apps register themselves (Gmail): its client ID
+  // and secret, made with the provider for the redirect address shown. The secret is sent once and never comes back
+  // (the state only says one is saved); saving opens the sign-in.
+  const OAUTH_REDIRECT = 'http://localhost:41999/oauth/callback'; // mcp.mjs OAUTH_REDIRECT, for a state from before it
+  function oauthForm(x) {
+    const id = `mcp-${x.name}`;
+    const cid = el('input', { type: 'text', id: `key-${id}`, autocomplete: 'off', spellcheck: false, placeholder: 'Client ID', 'aria-label': `${x.name} OAuth client ID`, maxLength: 300, value: x.clientId ?? '' });
+    const sec = el('input', { type: 'password', id: `secret-${id}`, autocomplete: 'off', spellcheck: false, maxLength: 1000,
+      placeholder: x.clientSecret ? 'Client secret (saved: leave empty to keep it)' : 'Client secret (if it has one)', 'aria-label': `${x.name} OAuth client secret` });
+    const save = () => {
+      const clientId = cid.value.trim();
+      if (!clientId) return cid.focus();
+      send({ type: 'panel_mcpclient', name: x.name, clientId, clientSecret: sec.value.trim() });
+      sec.value = ''; closeKey();
+    };
+    for (const i of [cid, sec]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
+    return el('div', { className: 'oauthform', hidden: ui.key !== id, 'data-anim': `key-${id}` },
+      el('p', { className: 'hint' }, 'Create an OAuth client with the provider (Google: a Desktop app client) and allow this redirect address: ', el('code', { textContent: x.redirect ?? OAUTH_REDIRECT })),
+      el('span', { className: 'px field' }, cid), el('span', { className: 'px field' }, sec),
+      el('div', { className: 'keyform' }, btn('Save and sign in', save, { k: `save:${id}` })));
+  }
   function connectionsTab() {
     const list = state.connections ?? [];
     const { box, nav } = paged('connections', list, (x) => {
-      const bad = x.state === 'error' || x.state === 'needs-key' || x.state === 'needs-login';
+      const bad = x.state === 'error' || x.state === 'needs-key' || x.state === 'needs-login' || x.state === 'needs-client';
+      const app = `mcp-${x.name}`;
       return el('li', { className: 'acct' }, el('div', { className: 'setting' },
         el('span', { id: `lbl-mcp-${x.name}` }, el('span', { className: 'acct-name' }, x.name, x.state === 'connected' ? el('span', { className: 'led on', role: 'img', 'aria-label': 'Connected', 'data-tip': 'Connected' }) : null),
           el('small', { className: bad ? 'late' : '', textContent: (CONN_STATE[x.state] ?? CONN_STATE.idle)(x), title: x.where })),
         el('span', { className: 'row-btns' },
           x.state === 'needs-login' ? link('Sign in', () => act(`mcp:login:${x.name}`, true), { k: `mcp:login:${x.name}`, aria: `Sign in to ${x.name}` }) : null,
+          x.remote ? link(ui.key === app ? 'Cancel' : 'OAuth app', () => toggleKey(app), { k: `addkey:${app}`, aria: `${x.name}'s OAuth client ID and secret` }) : null,
           armed('Remove', 'Confirm', `mcp:remove:${x.name}`, `mcp:remove:${x.name}`, `Remove the ${x.name} connection and its keys`),
           el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': String(!!x.enabled), 'aria-labelledby': `lbl-mcp-${x.name}`, 'data-k': `mcp:sw:${x.name}`,
-            on: { click: () => act(`mcp:${x.enabled ? 'off' : 'on'}:${x.name}`) } }))));
+            on: { click: () => act(`mcp:${x.enabled ? 'off' : 'on'}:${x.name}`) } }))),
+        x.remote ? oauthForm(x) : null);
     }, { label: 'Connections', empty: 'No apps connected yet.' });
     return {
       body: [group(null, 'Apps like Linear and Notion I can use for you.', null), el('div', { className: 'group paged' }, box)],
@@ -1424,7 +1448,8 @@
       connections: [{ name: 'linear', remote: true, where: 'https://mcp.linear.app/mcp', enabled: true, state: 'connected', toolCount: 23, error: null },
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: 'Requires login.' },
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
-        { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
+        { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null },
+        { name: 'gmail', remote: true, where: 'https://gmailmcp.googleapis.com/mcp/v1', enabled: true, state: 'needs-client', toolCount: 0, error: 'Incompatible auth server: does not support dynamic client registration', redirect: 'http://localhost:41999/oauth/callback', clientId: null, clientSecret: false }],
       name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X'], ['max', 'Max'], ['luna', 'Luna'], ['victor', 'Victor'], ['elena', 'Elena'], ['leo', 'Leo'], ['ada', 'Ada'], ['marco', 'Marco'], ['nova', 'Nova'], ['bruno', 'Bruno'], ['aria', 'Aria']],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,

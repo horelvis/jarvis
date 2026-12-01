@@ -50,7 +50,7 @@ const T = toolsOf(mcp);
   assert.match(asked[0].placeholder, new RegExp(`^Connect notes\\? Connect to http://127\\.0\\.0\\.1:\\d+/mcp$`));
   await flushWrites();
   assert.equal(JSON.parse(fs.readFileSync(path.join(DIR, 'mcp.json'), 'utf8')).mcpServers.notes.url, server.url, 'CP-14 saved');
-  assert.deepEqual(mcp.status().find((s) => s.name === 'notes'), { name: 'notes', remote: true, where: server.url, enabled: true, state: 'connected', toolCount: 2, error: null });
+  assert.deepEqual(mcp.status().find((s) => s.name === 'notes'), { name: 'notes', remote: true, where: server.url, enabled: true, state: 'connected', toolCount: 2, error: null, redirect: 'http://localhost:41999/oauth/callback', clientId: null, clientSecret: false });
 
   const listed = await T.connection_tools.execute({ server: 'notes' });
   assert.match(listed, /^- search_notes \[read-only\]: Search the notes\n {2}args: \{"type":"object","properties":\{"q":\{"type":"string"\}\},"required":\["q"\]\}/, 'CP-14 list');
