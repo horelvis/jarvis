@@ -204,7 +204,9 @@ console.log('mcp ok');
     async login(c) { loginCfg = c; return refuse ? { ok: false, error: 'Incompatible auth server: does not support dynamic client registration' } : { ok: true, toolCount: 3 }; },
     async disconnect() {},
   };
-  const m = createMcp({ file, secrets, manager: mgr, authStore, paths: {} });
+  const forced = [];
+  const oauthLogin = async (o) => { forced.push({ ...o, onUrl: typeof o.onUrl }); return { ok: true }; };
+  const m = createMcp({ file, secrets, manager: mgr, authStore, oauthLogin, paths: {} });
   await m.add({ name: 'gmail', url: 'https://gmailmcp.googleapis.com/mcp/v1' });
   await m.add({ name: 'local1', command: 'npx', args: ['-y', 'some-mcp-server'] });
 
@@ -244,11 +246,13 @@ console.log('mcp ok');
   await assert.rejects(m.setOAuthClient('gmail', { clientId: 'ok', clientSecret: 'x'.repeat(1001) }), /secret/i);
   await assert.rejects(m.setOAuthClient('gmail', { clientId: 'ok', clientSecret: 'a\nb' }), /secret/i);
 
-  // With the client saved, sign-in goes through with it.
+  // With the client saved, sign-in always goes through the provider's consent (mcplogin.mjs), not gg's login,
+  // which stops early when the server lists its tools without signing in (Gmail).
   await m.setOAuthClient('gmail', { clientId: 'cid', clientSecret: 's3' });
-  refuse = false;
+  refuse = false; loginCfg = null;
   await m.login('gmail', () => {});
-  assert.deepEqual(loginCfg.oauth, { clientId: 'cid' }, 'sign-in uses the saved client');
+  assert.deepEqual(forced, [{ name: 'gmail', url: 'https://gmailmcp.googleapis.com/mcp/v1', clientId: 'cid', callbackPort: undefined, onUrl: 'function' }], 'sign-in uses the saved client');
+  assert.equal(loginCfg, null, "gg's login isn't used for it");
 
   // Removing the connection drops its sign-in record (client, secret and tokens).
   await m.remove('gmail');
@@ -289,7 +293,8 @@ console.log('mcp ok');
     async setClient(n, id, secret) { if (refuse) throw new Error('disk full'); store.set(n, { clientInformation: { client_id: id, ...(secret ? { client_secret: secret } : {}) } }); },
     async clear(n) { store.delete(n); },
   };
-  const m = createMcp({ file, secrets, manager: mgr, authStore, paths: {} });
+  const oauthLogin = async () => { await new Promise((r) => { release = r; }); return { ok: true }; };
+  const m = createMcp({ file, secrets, manager: mgr, authStore, oauthLogin, paths: {} });
   await m.add({ name: 'svc', url: 'https://svc.example/mcp' });
   await m.setOAuthClient('svc', { clientId: 'first', clientSecret: 's1' });
   refuse = true;
