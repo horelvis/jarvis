@@ -259,3 +259,58 @@ console.log('mcp ok');
   assert.equal(toConfig('x', { url: 'https://x.example/mcp' }).oauth, undefined);
   console.log('mcp oauth client ok');
 }
+
+// Review follow-ups: removal never reports a failure after removing, the client is saved in step with mcp.json,
+// the redirect address follows a connection's own callback port, and a second sign-in waits for the open one.
+{
+  const HOME3 = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-mcp-oauth2-'));
+  process.on('exit', () => fs.rmSync(HOME3, { recursive: true, force: true }));
+  const file = path.join(HOME3, 'mcp.json');
+  let release = null;
+  const mgr = {
+    async connectAllDetailed(cfgs) { return cfgs.map((c) => ({ name: c.name, ok: false, toolCount: 0, tools: [], error: 'Requires login.', requiresAuth: true })); },
+    async probe() { return { ok: true, toolCount: 0 }; },
+    async login() { await new Promise((r) => { release = r; }); return { ok: true, toolCount: 1 }; },
+    async disconnect() {},
+  };
+  // The auth store can't be loaded: removing still removes, and says nothing went wrong.
+  const logged = [];
+  const broken = createMcp({ file, secrets, manager: mgr, loadAuthStore: async () => { throw new Error('no gg'); }, paths: {}, log: (k) => logged.push(k) });
+  await broken.add({ name: 'gone', url: 'https://gone.example/mcp' });
+  assert.equal(await broken.remove('gone'), true, 'removed, even though its sign-in record could not be cleared');
+  assert.equal(broken.has('gone'), false);
+  assert.ok(logged.includes('mcp_auth_clear'), 'the failure is logged');
+
+  // The store refuses the client: mcp.json keeps the old client, so the two never disagree.
+  let refuse = false;
+  const store = new Map();
+  const authStore = {
+    async get(n) { return store.get(n) ?? {}; },
+    async setClient(n, id, secret) { if (refuse) throw new Error('disk full'); store.set(n, { clientInformation: { client_id: id, ...(secret ? { client_secret: secret } : {}) } }); },
+    async clear(n) { store.delete(n); },
+  };
+  const m = createMcp({ file, secrets, manager: mgr, authStore, paths: {} });
+  await m.add({ name: 'svc', url: 'https://svc.example/mcp' });
+  await m.setOAuthClient('svc', { clientId: 'first', clientSecret: 's1' });
+  refuse = true;
+  await assert.rejects(m.setOAuthClient('svc', { clientId: 'second', clientSecret: 's2' }), /disk full/);
+  await flushWrites();
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.svc.oauth, { clientId: 'first', secret: true }, 'mcp.json still names the saved client');
+  assert.equal(store.get('svc').clientInformation.client_id, 'first');
+  refuse = false;
+
+  // A connection with its own callback port: the address to register uses it.
+  const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  j.mcpServers.svc.oauth.callbackPort = 42001;
+  fs.writeFileSync(file, JSON.stringify(j));
+  assert.equal(m.status().find((s) => s.name === 'svc').redirect, 'http://localhost:42001/oauth/callback');
+  await m.setOAuthClient('svc', { clientId: 'third', clientSecret: '' });
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.svc.oauth.callbackPort, 42001, 'saving a client keeps the port');
+
+  // One sign-in at a time (they share the callback port): a second one says the first is still open.
+  const first = m.login('svc', () => {});
+  await new Promise((r) => setTimeout(r, 0));
+  await assert.rejects(m.login('svc', () => {}), /already open in your browser/);
+  release(); await first;
+  console.log('mcp oauth follow-ups ok');
+}

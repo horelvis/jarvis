@@ -42,6 +42,8 @@ export const whereOf = (e) => (e.url ? e.url : [e.command, ...(e.args ?? [])].jo
 // Where the provider sends the browser back after sign-in (gg's loopback server). A pre-registered OAuth client must
 // list it (Google: a "Desktop app" client takes any localhost port; a "Web application" one needs it as written).
 export const OAUTH_REDIRECT = 'http://localhost:41999/oauth/callback';
+// The same for a connection with its own callback port (gg's mcpOAuthRedirectUrl).
+const redirectFor = (port) => (port ? `http://localhost:${port}/oauth/callback` : OAUTH_REDIRECT);
 // The sign-in failed because the server won't let apps register themselves (no dynamic client registration).
 const NO_DCR = /does not support dynamic client registration/i;
 // A client ID as providers issue them: printable, no spaces. A secret: printable, bounded.
@@ -53,6 +55,7 @@ const CLIENT_SECRET = /^[\x21-\x7e]{0,1000}$/;
 export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager = null, loadManager = defaultManager, authStore = null, loadAuthStore = defaultAuthStore, paths = importPaths(), log = () => {} } = {}) {
   const live = new Map(); // name → { ok, tools, error, requiresAuth, needsKey, needsClient }
   let mgr = manager, auth = authStore, started = null;
+  let signingIn = null; // the connection whose sign-in is open in the browser (they share gg's callback port)
   const getManager = async () => (mgr ??= await loadManager());
   const getAuth = async () => (auth ??= await loadAuthStore());
   const read = () => { const j = readJson(file, { backup: true }); return j && typeof j.mcpServers === 'object' && j.mcpServers ? j : { mcpServers: {} }; };
@@ -126,7 +129,10 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     delete j.mcpServers[name];
     await write(j);
     // Its sign-in record too: tokens, and a pre-registered client's ID and secret.
-    if (e.url) await (await getAuth()).clear(name).catch((err) => log('mcp_auth_clear', { name, error: String(err?.message ?? err) }));
+    // Never a failure once it's gone: a record that can't be cleared is only logged.
+    if (e.url) {
+      try { await (await getAuth()).clear(name); } catch (err) { log('mcp_auth_clear', { name, error: String(err?.message ?? err) }); }
+    }
     return true;
   }
 
@@ -143,9 +149,15 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     if (!CLIENT_SECRET.test(secret)) throw new Error('That client secret looks wrong: paste it as the provider shows it (no spaces).');
     const store = await getAuth();
     if (!secret && e.oauth?.clientId === id) secret = (await store.get(name))?.clientInformation?.client_secret ?? '';
-    await store.setClient(name, id, secret || undefined);
-    e.oauth = { ...(e.oauth?.callbackPort ? { callbackPort: e.oauth.callbackPort } : {}), clientId: id, ...(secret ? { secret: true } : {}) };
+    // mcp.json first, then the store; if the store refuses, mcp.json goes back, so the two never name different clients.
+    const before = e.oauth;
+    e.oauth = { ...(before?.callbackPort ? { callbackPort: before.callbackPort } : {}), clientId: id, ...(secret ? { secret: true } : {}) };
     await write(j);
+    try { await store.setClient(name, id, secret || undefined); } catch (err) {
+      if (before) e.oauth = before; else delete e.oauth;
+      await write(j);
+      throw err;
+    }
     const l = live.get(name);
     if (l?.needsClient) live.set(name, { ...l, needsClient: false, requiresAuth: true, error: 'Requires login.' });
     return { clientId: id, secret: !!secret };
@@ -167,7 +179,11 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     if (!e) throw new Error(`No connection called ${name}.`);
     if (!e.url) throw new Error(`${name} runs on this computer, so it has no sign-in.`);
     const { cfg } = await resolved(name, e);
-    const r = await (await getManager()).login(cfg, onUrl);
+    // gg's sign-in can't be cancelled and holds the callback port until the browser comes back (or 3 minutes pass).
+    if (signingIn) throw new Error(`A sign-in to ${signingIn} is already open in your browser: finish it there, or wait a few minutes for it to time out.`);
+    signingIn = name;
+    let r;
+    try { r = await (await getManager()).login(cfg, onUrl); } finally { signingIn = null; }
     if (!r.ok) {
       const error = r.error || 'Sign-in didn\'t finish.';
       if (NO_DCR.test(error)) {
@@ -185,7 +201,7 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
       const l = live.get(name), on = e.enabled !== false;
       const state = !on ? 'off' : !l ? (started ? 'connecting' : 'idle') : l.ok ? 'connected' : l.needsKey ? 'needs-key' : l.needsClient ? 'needs-client' : l.requiresAuth ? 'needs-login' : 'error';
       // A remote server's OAuth app: its client ID and whether a secret is saved (never the secret itself).
-      const oauth = e.url ? { redirect: OAUTH_REDIRECT, clientId: e.oauth?.clientId ?? null, clientSecret: !!e.oauth?.secret } : {};
+      const oauth = e.url ? { redirect: redirectFor(e.oauth?.callbackPort), clientId: e.oauth?.clientId ?? null, clientSecret: !!e.oauth?.secret } : {};
       return { name, remote: !!e.url, where: whereOf(e), enabled: on, state, toolCount: l?.ok ? l.tools.length : 0, error: l && !l.ok ? l.error : null, ...oauth };
     });
   }
