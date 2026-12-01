@@ -500,7 +500,9 @@
     const k = { put, L, th: () => 0 };
     const person = R.people?.[st.look];
     // The lens shows whoever was picked: a person (head and shoulders), else JARVIS's globe (the blob only without jarvis.js).
-    if (person) person.body(k, CELLS / 2 - 0.5, CELLS / 2 + 3, 10, jst);
+    // A robot is a picture: its head and shoulders fill the lens (nothing on the grid). Until it loads, the globe.
+    if (person?.image && person.lens(gctx, globe.width)) return;
+    if (person && !person.image) person.body(k, CELLS / 2 - 0.5, CELLS / 2 + 3, 10, jst);
     else if (R.jarvis) R.jarvis.body(k, CELLS / 2 - 0.5, CELLS / 2 - 0.5, 10.5, jst);
     else blob(put, jst);
     for (const [k, l] of buf) {
