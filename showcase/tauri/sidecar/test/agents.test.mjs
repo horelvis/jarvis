@@ -595,6 +595,9 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   out = await out;
   assert.match(out, /waiting for Ken's yes/);
   assert.match(out, /Move 4 files\?/);
+  // Regression: the reply asks it, so the news desk must not ask it a second time.
+  const asked = out.match(/^(\S+) "Tidy"/)?.[1];
+  assert.equal(mgr.get(asked).told, true, 'the question counts as told');
 
   // It fails: what happened, in the same reply.
   out = ask3.execute({ title: 'Broken', brief: 'Look something up.' }, {});

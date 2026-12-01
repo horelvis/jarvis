@@ -633,6 +633,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
         }
         if (why === 'failed') { told(b); return `${name} didn't finish: ${b.reason ?? 'it stopped with an error'}. Tell ${userName} plainly, and answer yourself if you can.`; }
         if (why === 'stopped' || why === 'gone') return `${name} was stopped before it answered. Tell ${userName}, and answer yourself if you can.`;
+        // The reply asks it, so it counts as told: the news desk doesn't ask it a second time (its row still shows it).
+        if (why === 'waiting') told(b);
         if (why === 'waiting') return `${name} is waiting for ${userName}'s yes before it can go on: "${b.ask?.question ?? ''}". Ask them (its row in the corner asks too; answer_agent passes their answer on). Its answer comes to them later, on its own.`;
         return `${name} is still working: it's taking longer than ${waitWords()}. Tell ${userName} its answer comes to them on its own when it's done; don't wait for it or call it again.`;
       },
