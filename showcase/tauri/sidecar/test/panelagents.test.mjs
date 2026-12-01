@@ -50,6 +50,14 @@ assert.deepEqual(AGENT_STATE_LABELS, { working: 'Working', waiting: 'Waiting for
   assert.ok(again.get('a7x'), 'but still known (follow-ups, agent_report)');
   assert.equal(await mgr.remove('nope'), false);
   mgr.stopAll(); again.stopAll();
+  // Asked to carry on (send_agent's continue), a removed agent is back on the list: it's working again.
+  const child = { on() { return child; }, once() { return child; }, send() {}, kill() {}, connected: true, pid: 1 };
+  const live = createAgents({ fork: () => child, ui: () => {}, config: { allowActions: () => true, model: async () => ({ provider: 'anthropic', model: 'm' }), userWords: () => '' }, root, runner: '/x/agentrun.mjs', safety: {}, home, now: () => 4 });
+  await live.loaded;
+  assert.deepEqual(live.panelList(), [], 'removed before it carries on');
+  await live.start({ type: 'maker', brief: 'Make the logo bigger.', continue: 'a7x' });
+  assert.deepEqual(live.panelList().map((a) => a.id), ['a7x'], 'carrying on brings it back to the list');
+  live.stopAll();
   fs.rmSync(home, { recursive: true, force: true });
 }
 
