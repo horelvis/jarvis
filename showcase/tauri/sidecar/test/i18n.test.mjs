@@ -224,4 +224,13 @@ assert.match(src('../sidekick.mjs'), /osLanguages\(\)\.then\([^\n]*\.catch\(\(e\
 // LANGUAGE is GNU's: ignored when the locale is C or POSIX, and its entries are trimmed.
 assert.equal((await osLanguages({ platform: 'linux', env: { LANGUAGE: 'es:en', LC_ALL: 'C', LANG: 'en_US.UTF-8' } }))[0], 'en_US.UTF-8', 'LANGUAGE ignored under C');
 assert.deepEqual((await osLanguages({ platform: 'linux', env: { LANGUAGE: ' es : fr ', LANG: 'de_DE' } })).slice(0, 2), ['es', 'fr']);
+// Coverage: every t('…') the panel, the setup guide, the overlay and the sidecar say has a Spanish translation (a new
+// string with none would stay English in a Spanish interface without anyone noticing).
+{
+  const lit = /\bt\(\s*(['"])((?:\\.|(?!\1).)*)\1/g;
+  for (const f of ['../../../panel/panel.js', '../../../onboarding/onboarding.js', '../../../jarvis/host.js', '../sidekick.mjs']) {
+    const missing = [...new Set([...src(f).matchAll(lit)].map((m) => m[2].replace(/\\(['"`\\])/g, '$1')))].filter((k) => !Object.hasOwn(CATALOGS.es, k));
+    assert.deepEqual(missing, [], `${f}: t() strings with no Spanish translation`);
+  }
+}
 console.log('i18n tests: passed');
