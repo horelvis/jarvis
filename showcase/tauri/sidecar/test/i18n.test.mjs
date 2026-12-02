@@ -63,6 +63,12 @@ assert.ok(UI_LANGS.some(([id, label]) => id === 'es' && label === 'Español'));
   const used = new Set();
   const lit = /\bt\(\s*(['"`])((?:\\.|(?!\1).)*)\1/g;
   for (const f of files) for (const m of src(f).matchAll(lit)) used.add(m[2].replace(/\\(['"`\\])/g, '$1'));
+  // Static HTML marked data-t (Jarvis.translateDom): its text and its data-t-* attributes are keys too.
+  for (const page of ['../../../panel/index.html', '../../../onboarding/index.html']) {
+    const html = src(page);
+    for (const m of html.matchAll(/<(\w+)[^>]*\bdata-t(?:=""|\b)(?![-\w])[^>]*>([^<]+)</g)) used.add(m[2].trim().replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"'));
+    for (const m of html.matchAll(/\b(?:placeholder|aria-label|title)="([^"]+)"[^>]*\bdata-t-(?:placeholder|aria-label|title)\b|\bdata-t-(?:placeholder|aria-label|title)\b[^>]*\b(?:placeholder|aria-label|title)="([^"]+)"/g)) used.add((m[1] ?? m[2]).replace(/&amp;/g, '&'));
+  }
   // The side menu's page names live in the panel's HTML; relabelNav translates them from there.
   for (const m of src('../../../panel/index.html').matchAll(/class="px navi"[^>]*>([^<]+)</g)) used.add(m[1].replace(/&#39;|&apos;/g, "'"));
   const holes = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
@@ -122,7 +128,7 @@ assert.match(src('run.mjs'), /JARVIS_UI_LANG: 'en'/, 'tests run in English whate
       'Go ahead without asking first. Blocked steps stay blocked.', 'Learn skills', 'After a long task that worked, I keep the how-to for next time.', 'Open at login', 'Sync memory',
       'Share reminders and memory with your other computer', 'Not syncing: {error}', 'Via {folder}', 'Sync anyway', 'Sync anyway, removing those items on every computer', 'Stop syncing memory',
       'Set up', 'Set up memory sync', 'Help', 'Setup guide', 'Show logs', 'Save diagnostics', 'Save a diagnostics file to send when something goes wrong', 'Copy last error',
-      'Interface language', 'Menus, this panel, the setup guide and my bubbles. What I say aloud follows the language you speak.', 'Automatic', 'Automatic follows your computer: now {lang}.'],
+      'Interface language', 'Menus, this panel and the setup guide. What I say aloud follows the language you speak.', 'Automatic', 'Automatic follows your computer: now {lang}.'],
     overlay: ['Listening…', 'Listening… tap again to send'],
   };
   const es = translator('es');
@@ -172,4 +178,59 @@ assert.match(src('run.mjs'), /JARVIS_UI_LANG: 'en'/, 'tests run in English whate
 }
 // A failure reading the languages is logged, not swallowed.
 assert.match(src('../sidekick.mjs'), /osLanguages\(\)\.then\([^\n]*\.catch\(\(e\) => logLine\('ui_lang_error', \{ error: String\(e\?\.message \?\? e\) \}\)\)/);
+// Second round of review follow-ups.
+{
+  // An empty catalog value falls back to the English instead of showing "null".
+  assert.equal(translator('es', { es: { A: null, B: undefined } })('A'), 'A');
+  assert.equal(translator('es', { es: { 'A {x}': null } })('A {x}', { x: 1 }), 'A 1', 'an empty value with placeholders: the English, filled');
+  // Linux's LANGUAGE list (most wanted first, colon-separated) comes before LANG.
+  assert.deepEqual((await osLanguages({ platform: 'linux', env: { LANGUAGE: 'es:en', LANG: 'de_DE.UTF-8' } })).slice(0, 3), ['es', 'en', 'de_DE.UTF-8']);
+  // Catalogs per surface (panel, setup guide), merged into one per language.
+  assert.ok(src('../i18n.mjs').includes("./locales/es.panel.json") && src('../i18n.mjs').includes("./locales/es.guide.json"));
+  // Automatic's hint names what Automatic would pick (the computer's language), whatever is chosen now.
+  const side = src('../sidekick.mjs');
+  assert.match(side, /uiLangAuto: resolveLang\('auto', osLangs\)/, 'Automatic as it would resolve here (JARVIS_UI_LANG included, so tests are the same on every machine)');
+  const panel = src('../../../panel/panel.js');
+  assert.match(panel, /t\('Automatic follows your computer: now \{lang\}\.', \{ lang: langName\(state\.uiLangAuto\) \}\)/);
+  // The picker promises only what's translated.
+  assert.ok(panel.includes("t('Menus, this panel and the setup guide. What I say aloud follows the language you speak.')"));
+}
+// The page helper: inherited names are no translation, an empty value is English, and static HTML marked data-t is
+// translated (text and data-t-* attributes), keeping its English to translate again on the next change.
+{
+  const mk = (text, attrs = {}) => {
+    const el = { textContent: text, dataset: {}, attrs: { ...attrs }, getAttribute(n) { return this.attrs[n] ?? null; }, setAttribute(n, v) { this.attrs[n] = String(v); }, hasAttribute(n) { return n in this.attrs; } };
+    return el;
+  };
+  const a = mk('Let’s go', { 'data-t': '' }), b = mk('', { 'data-t-placeholder': '', placeholder: 'Your name', 'data-t-aria-label': '', 'aria-label': 'Name' });
+  const root = { querySelectorAll: (sel) => (sel.includes('[data-t]') || sel.includes('data-t-') ? [a, b] : []) };
+  globalThis.window = { Jarvis: {} };
+  globalThis.document = { documentElement: {}, querySelectorAll: root.querySelectorAll };
+  new Function(src('../../../jarvis/i18n.js'))();
+  const J = window.Jarvis;
+  J.setLang({ kind: 'lang', lang: 'es', dir: 'ltr', strings: { 'Let’s go': '¡Vamos!', 'Your name': 'Tu nombre', Name: 'Nombre', Empty: null } });
+  assert.equal(J.t('constructor'), 'constructor', 'inherited names are no translation');
+  assert.equal(J.t('toString'), 'toString');
+  assert.equal(J.t('Empty'), 'Empty', 'an empty value is English');
+  J.translateDom(root);
+  assert.equal(a.textContent, '¡Vamos!');
+  assert.equal(b.attrs.placeholder, 'Tu nombre'); assert.equal(b.attrs['aria-label'], 'Nombre');
+  J.setLang({ kind: 'lang', lang: 'en', dir: 'ltr', strings: {} });
+  J.translateDom(root);
+  assert.equal(a.textContent, 'Let’s go', 'back to English from the kept key');
+  assert.equal(b.attrs.placeholder, 'Your name');
+  delete globalThis.window; delete globalThis.document;
+}
+// LANGUAGE is GNU's: ignored when the locale is C or POSIX, and its entries are trimmed.
+assert.equal((await osLanguages({ platform: 'linux', env: { LANGUAGE: 'es:en', LC_ALL: 'C', LANG: 'en_US.UTF-8' } }))[0], 'en_US.UTF-8', 'LANGUAGE ignored under C');
+assert.deepEqual((await osLanguages({ platform: 'linux', env: { LANGUAGE: ' es : fr ', LANG: 'de_DE' } })).slice(0, 2), ['es', 'fr']);
+// Coverage: every t('…') the panel, the setup guide, the overlay and the sidecar say has a Spanish translation (a new
+// string with none would stay English in a Spanish interface without anyone noticing).
+{
+  const lit = /\bt\(\s*(['"])((?:\\.|(?!\1).)*)\1/g;
+  for (const f of ['../../../panel/panel.js', '../../../onboarding/onboarding.js', '../../../jarvis/host.js', '../sidekick.mjs']) {
+    const missing = [...new Set([...src(f).matchAll(lit)].map((m) => m[2].replace(/\\(['"`\\])/g, '$1')))].filter((k) => !Object.hasOwn(CATALOGS.es, k));
+    assert.deepEqual(missing, [], `${f}: t() strings with no Spanish translation`);
+  }
+}
 console.log('i18n tests: passed');

@@ -2468,7 +2468,7 @@ function panelState() {
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description, readonly: !!k.readonly })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? DEFAULT_LOOK, looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
-    uiLang: config.uiLang ?? 'auto', uiLangs: UI_LANGS, uiLangNow: uiLang(),
+    uiLang: config.uiLang ?? 'auto', uiLangs: UI_LANGS, uiLangNow: uiLang(), uiLangAuto: resolveLang('auto', osLangs),
     size: sizeNow(), sizes: SIZES,
     voiceMode: voiceModeOf(config), liveProvider: liveProviderOf(config).id, liveProviders: Object.values(LIVE_PROVIDERS).map((p) => ({ id: p.id, label: p.label, key: p.keyFrom, images: p.images })), replies: VOICE_ON() ? 'voice' : 'text', tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
