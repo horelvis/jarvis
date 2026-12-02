@@ -2,6 +2,7 @@
 // comes from, its models and voices, whether it takes images, and whether Jarvis's own level-based cut-in runs (Gemini:
 // yes; Grok decides turns with its own server voice detection). Gemini is the default. Run: npm test
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { LIVE_PROVIDERS, declarationsFor, liveProviderOf } from '../liveproviders.mjs';
 import { liveDeclarations } from '../livebrain.mjs';
 import { DEFAULT_LIVE_MODEL } from '../voicemode.mjs';
@@ -61,6 +62,62 @@ console.log('live provider tests: passed');
   assert.equal(pushed.images, 0);
   assert.deepEqual(pushed.notes, [NO_IMAGES_NOTE], 'a shown area becomes a note');
   assert.throws(() => createLiveBrain({ emit: () => {}, tools: [], system: () => '', provider: grok, adapters: {} }), /No Live adapter/);
+}
+// Eyes for a provider without pictures: the chat's model describes each picture, and the call gets the words.
+{
+  const { createLiveBrain, NO_IMAGES_NOTE, NO_IMAGES_TOOL } = await import('../livebrain.mjs');
+  const pushed = { images: 0, notes: [], responses: [] };
+  let emitUp = null, fail = false;
+  const asked = [];
+  const see = async (pictures, { hint, signal }) => {
+    asked.push({ pictures, hint, signal: !!signal });
+    if (fail) throw new Error('no vision');
+    return 'A Safari window with the Rome flight search, cheapest at EUR 89.';
+  };
+  const fakeAdapter = (opts) => {
+    emitUp = opts.emit;
+    return { state: 'listening', start() {}, stop() {}, pushAudio() {}, pushImage() { pushed.images++; }, pushNote(t) { pushed.notes.push(t); }, respond(r) { pushed.responses.push(...r); } };
+  };
+  const shot = { name: 'take_screenshot', description: 'Look', parameters: z.object({}), execute: async () => ({ content: [{ type: 'text', text: 'Safari is open.' }, { type: 'image', data: 'AAAA', mediaType: 'image/png' }] }) };
+  const brain = createLiveBrain({ emit: () => {}, tools: [shot], system: () => 'You are Jarvis.', provider: grok, adapters: { realtime: fakeAdapter }, key: 'k', see });
+
+  // A tool's picture: described, and the description is in its answer (no picture sent to Grok).
+  emitUp({ type: 'toolCall', calls: [{ id: 'c1', name: 'take_screenshot', args: {} }] });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(pushed.images, 0, 'still no picture sent');
+  const out = pushed.responses[0].response.output;
+  assert.match(out, /Safari is open\./);
+  assert.match(out, /EUR 89/, 'the description is in the answer');
+  assert.ok(!out.includes(NO_IMAGES_TOOL), 'not the "can\'t see" line');
+  assert.deepEqual(asked[0].pictures, [{ type: 'image', data: 'AAAA', mediaType: 'image/png' }], 'the picture went to the describer');
+  assert.match(asked[0].hint, /Safari is open\./, 'with what the tool said, for context');
+  assert.equal(asked[0].signal, true, 'and the call\'s signal, so a cancelled call stops it');
+
+  // A screen area shown in the call: described into a note.
+  brain.pushImage('BBBB', 'image/jpeg');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(pushed.images, 0);
+  assert.equal(pushed.notes.length, 1);
+  assert.match(pushed.notes[0], /They showed you part of their screen/);
+  assert.match(pushed.notes[0], /EUR 89/);
+  assert.deepEqual(asked[1].pictures, [{ type: 'image', data: 'BBBB', mediaType: 'image/jpeg' }]);
+
+  // The describer fails (no vision, no credit): as before, the call says it can't see.
+  fail = true; pushed.responses.length = 0; pushed.notes.length = 0;
+  emitUp({ type: 'toolCall', calls: [{ id: 'c2', name: 'take_screenshot', args: {} }] });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(pushed.responses[0].response.output.includes(NO_IMAGES_TOOL), 'falls back to the "can\'t see" line');
+  brain.pushImage('CCCC', 'image/png');
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(pushed.notes, [NO_IMAGES_NOTE], 'and the "can\'t see" note');
+}
+// The describer is wired from the chat's model, for Live calls only.
+{
+  const side = readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
+  const live = side.slice(side.indexOf('async function liveBrainFor('), side.indexOf('\n}\n', side.indexOf('async function liveBrainFor(')));
+  assert.match(live, /see: describePictures/, 'Live gets eyes from the chat model');
+  assert.match(side, /async function describePictures\(pictures, \{ hint, signal \}\)/);
+  assert.match(side, /oneShot\(\{ \.\.\.\(await sideRoute\(\)\), system: LOOK_PROMPT/);
 }
 console.log('live provider brain tests: passed');
 
