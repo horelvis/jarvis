@@ -14,7 +14,9 @@ const RTL = new Set(['ar', 'he', 'fa', 'ur']);
 export const dirOf = (lang) => (RTL.has(lang) ? 'rtl' : 'ltr');
 
 const base = (tag) => String(tag ?? '').toLowerCase().split(/[-_.@]/)[0];
-const usable = (lang, catalogs) => lang === 'en' || !!catalogs[lang];
+// Only a catalog's own entries count: a name like "constructor" is no language and no translation.
+const own = (obj, key) => !!obj && Object.hasOwn(obj, key);
+const usable = (lang, catalogs) => lang === 'en' || own(catalogs, lang);
 
 /** The language in use: JARVIS_UI_LANG if it's usable, else the saved choice, else (for 'auto' or an unknown choice)
  * the first of the computer's languages that has a catalog or is English, else English. */
@@ -28,10 +30,13 @@ export function resolveLang(setting, osLangs = [], env = process.env, catalogs =
 
 const fill = (s, vars) => (vars ? String(s).replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? String(vars[k]) : m)) : String(s));
 /** t for a language: (text, vars) → the translation (or text), placeholders filled. */
-export const translator = (lang, catalogs = CATALOGS) => (text, vars) => fill(catalogs[lang]?.[text] ?? text, vars);
+export const translator = (lang, catalogs = CATALOGS) => {
+  const cat = own(catalogs, lang) ? catalogs[lang] : null;
+  return (text, vars) => fill(cat && own(cat, text) ? cat[text] : text, vars);
+};
 
 /** What a page needs to show itself in the language: sent as { type: 'ui' | 'panel' | 'onboard', msg }. */
-export const langMessage = (lang, catalogs = CATALOGS) => ({ kind: 'lang', lang, dir: dirOf(lang), strings: catalogs[lang] ?? {} });
+export const langMessage = (lang, catalogs = CATALOGS) => ({ kind: 'lang', lang, dir: dirOf(lang), strings: own(catalogs, lang) ? catalogs[lang] : {} });
 
 /** macOS's `defaults read -g AppleLanguages`: a plist array, one language per line. */
 export const parseAppleLanguages = (out) => [...String(out ?? '').matchAll(/^\s*"?([A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*)"?,?\s*$/gm)].map((m) => m[1]);
@@ -42,9 +47,11 @@ export function osLanguages({ platform = process.platform, env = process.env, ru
   if (platform !== 'darwin') return Promise.resolve(fromEnv());
   // The app ships no localizations, so the system's own locale APIs answer English here: ask for the list itself.
   return new Promise((resolve) => {
-    run('/usr/bin/defaults', ['read', '-g', 'AppleLanguages'], { timeout: 3000 }, (err, out) => {
-      const list = err ? [] : parseAppleLanguages(out);
-      resolve(list.length ? list : fromEnv());
-    });
+    try {
+      run('/usr/bin/defaults', ['read', '-g', 'AppleLanguages'], { timeout: 3000 }, (err, out) => {
+        const list = err ? [] : parseAppleLanguages(out);
+        resolve(list.length ? list : fromEnv());
+      });
+    } catch { resolve(fromEnv()); } // couldn't even start it
   });
 }

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATALOGS, UI_LANGS, dirOf, langMessage, parseAppleLanguages, resolveLang, translator } from '../i18n.mjs';
+import { CATALOGS, UI_LANGS, dirOf, langMessage, osLanguages, parseAppleLanguages, resolveLang, translator } from '../i18n.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = (p) => fs.readFileSync(path.join(here, p), 'utf8');
@@ -146,4 +146,30 @@ assert.match(src('run.mjs'), /JARVIS_UI_LANG: 'en'/, 'tests run in English whate
   const host = src('../../../jarvis/host.js');
   assert.match(host, /Jarvis\.t\('Listening… tap again to send'\) : Jarvis\.t\('Listening…'\)/);
 }
+// Review follow-ups.
+// The computer's languages: macOS asks for its list; when that fails or says nothing, the environment's locale; other
+// systems read the environment (C and POSIX mean "no language"); it never throws.
+{
+  const env = { LANG: 'es_ES.UTF-8', LC_ALL: 'C' };
+  const ok = (out) => (cmd, args, opts, cb) => { assert.equal(cmd, '/usr/bin/defaults'); assert.deepEqual(args, ['read', '-g', 'AppleLanguages']); cb(null, out); };
+  assert.deepEqual(await osLanguages({ platform: 'darwin', env, run: ok('(\n    "fr-FR",\n    "en-US"\n)\n') }), ['fr-FR', 'en-US']);
+  const fromEnv = await osLanguages({ platform: 'darwin', env, run: (c, a, o, cb) => cb(new Error('no defaults')) });
+  assert.equal(fromEnv[0], 'es_ES.UTF-8', 'macOS failing: the environment');
+  assert.ok(!fromEnv.includes('C'), 'C is no language');
+  assert.equal((await osLanguages({ platform: 'darwin', env, run: ok('') }))[0], 'es_ES.UTF-8', 'macOS saying nothing: the environment');
+  assert.equal((await osLanguages({ platform: 'linux', env: { LANG: 'POSIX', LC_MESSAGES: 'de_DE.UTF-8' } }))[0], 'de_DE.UTF-8');
+  const thrown = await osLanguages({ platform: 'darwin', env, run: () => { throw new Error('spawn EACCES'); } });
+  assert.equal(thrown[0], 'es_ES.UTF-8', 'never throws');
+}
+// Only a catalog's own entries count: a name like "constructor" is no language and no translation.
+{
+  assert.equal(resolveLang('auto', ['es-ES'], { JARVIS_UI_LANG: 'constructor' }), 'es', 'not a language');
+  assert.equal(resolveLang('toString', ['en-US'], {}), 'en');
+  assert.equal(resolveLang('auto', ['constructor', 'es'], {}), 'es');
+  assert.equal(translator('es')('constructor'), 'constructor', 'not a translation');
+  assert.equal(translator('constructor')('Open Panel…'), 'Open Panel…');
+  assert.deepEqual(langMessage('constructor').strings, {});
+}
+// A failure reading the languages is logged, not swallowed.
+assert.match(src('../sidekick.mjs'), /osLanguages\(\)\.then\([^\n]*\.catch\(\(e\) => logLine\('ui_lang_error', \{ error: String\(e\?\.message \?\? e\) \}\)\)/);
 console.log('i18n tests: passed');

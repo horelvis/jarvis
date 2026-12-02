@@ -3394,4 +3394,4 @@ if (!config.onboarded) send({ type: 'onboarding' });
 }
 // The computer's languages, for the interface language 'auto' (i18n.mjs): read once, last, so everything it touches
 // (the panel, the menu) exists by then.
-osLanguages().then((list) => { osLangs = list; broadcastLang(); menu(); }).catch(() => {});
+osLanguages().then((list) => { osLangs = list; broadcastLang(); menu(); }).catch((e) => logLine('ui_lang_error', { error: String(e?.message ?? e) }));
