@@ -1399,6 +1399,7 @@
   // ---------------------------------------------------------------- messages from the app
   window.__onboard = (msg) => {
     switch (msg.kind) {
+      case 'lang': Jarvis.setLang?.(msg); return; // the interface language (i18n.js)
       case 'copied': {
         if (msg.which === 'problem') {
           const b = copyLink; copyLink = null;

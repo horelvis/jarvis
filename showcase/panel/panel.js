@@ -1380,6 +1380,8 @@
   }, true);
 
   window.__panel = (m) => {
+    // The interface language (i18n.js): pages redraw in it.
+    if (m.kind === 'lang') { Jarvis.setLang?.(m); if (state) render(); return; }
     if (m.kind === 'state') {
       const first = !state; state = m.state;
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;

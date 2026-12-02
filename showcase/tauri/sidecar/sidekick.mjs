@@ -77,6 +77,7 @@ import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skill
 import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { createEngram, findEngram, recallText } from './engram.mjs';
+import { UI_LANGS, langMessage, osLanguages, resolveLang, translator } from './i18n.mjs';
 import { z } from 'zod';
 
 console.log = console.info = (...a) => console.error(...a);
@@ -102,6 +103,17 @@ const ui = (msg) => {
   send({ type: 'ui', msg });
 };
 const ob = (msg) => send({ type: 'onboard', msg });
+// The interface language (i18n.mjs): menus, the panel, the setup guide, the overlay. t() translates a fixed English
+// string into it (or leaves it English). The computer's languages are read once at start, for 'auto'.
+let osLangs = [];
+const uiLang = () => resolveLang(config.uiLang, osLangs);
+const t = (text, vars) => translator(uiLang())(text, vars);
+// Every page shows itself in the language: the overlay always, the guide while it's open, the panel while it's open.
+function broadcastLang() {
+  ui(langMessage(uiLang()));
+  if (onboarding) ob(langMessage(uiLang()));
+  if (panelOpen) send({ type: 'panel', msg: langMessage(uiLang()) });
+}
 const say = (text, mood) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({ kind: 'say', text, mood }));
 const sayOut = say;
 
@@ -164,6 +176,7 @@ const DEFAULTS = {
   geminiVoices: {}, // look → the Gemini voice it speaks in, where picked in the setup guide or the panel (else GEMINI_LOOK_VOICES)
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
   engram: null, // Engram memory (engram.mjs): null follows whether the engram binary is found, false = off, true = on
+  uiLang: 'auto', // the interface language (i18n.mjs): 'auto' follows the computer's languages, or 'en' / 'es'
 };
 const LINUX = process.platform === 'linux';
 // Linux: "x11" or "wayland" (the app says which). Wayland keeps apps from seeing the pointer over other apps and
@@ -2455,6 +2468,7 @@ function panelState() {
     skills: listSkills().map((k) => ({ slug: k.slug, name: k.name, description: k.description, readonly: !!k.readonly })), learnSkills: config.learnSkills !== false,
     commitments: openCommitments().map((c) => ({ id: c.id, text: c.text, due: c.due ?? null, when: c.due ? `${fmtWhen(c.due)}${c.repeat ? ` · repeats ${repeatLabel(c.repeat)}` : ''}` : '', overdue: !!(c.due && c.due < Date.now()), repeat: c.repeat ?? null })),
     look: config.look ?? DEFAULT_LOOK, looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
+    uiLang: config.uiLang ?? 'auto', uiLangs: UI_LANGS, uiLangNow: uiLang(),
     size: sizeNow(), sizes: SIZES,
     voiceMode: voiceModeOf(config), liveProvider: liveProviderOf(config).id, liveProviders: Object.values(LIVE_PROVIDERS).map((p) => ({ id: p.id, label: p.label, key: p.keyFrom, images: p.images })), replies: VOICE_ON() ? 'voice' : 'text', tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
@@ -2778,6 +2792,12 @@ async function onMenu(id, via) {
     else if (await agents.remove(aid)) { panelNote(`Removed “${a.title}” from the list. Its folder stays in Jarvis/Agents.`); menu(); }
     else panelNote(`“${a.title}” is still working: stop it first.`, true);
   }
+  else if (/^uilang:(\w+)$/.test(id)) {
+    const v = id.split(':')[1];
+    if (!UI_LANGS.some(([x]) => x === v)) return;
+    config.uiLang = v; saveConfig(); logLine('ui_lang', { set: v, now: uiLang() });
+    broadcastLang(); menu();
+  }
   else if (id === 'engram') { if (!engram) return; config.engram = !engramOn(); saveConfig(); mirrorSoon(); logLine('engram', { on: engramOn() }); menu(); }
   else if (id === 'learnskills') { config.learnSkills = config.learnSkills === false; saveConfig(); if (!config.learnSkills) dropLearn(); menu(); }
   else if (id === 'morningbrief') { config.morningBrief = !config.morningBrief; saveConfig(); menu(); }
@@ -3064,7 +3084,7 @@ async function filesStatus(request) {
 
 let keysBefore = null;
 async function onGuide(m) {
-  if (m.type === 'ob_hello') { onboarding = true; await refreshAuth(); await voiceKeysLoaded; obState(); }
+  if (m.type === 'ob_hello') { onboarding = true; ob(langMessage(uiLang())); await refreshAuth(); await voiceKeysLoaded; obState(); }
   else if (m.type === 'ob_closed') { onboarding = false; endIntro(); stopShowcase(); if (tourPending) setTimeout(playTour, 800); }
   else if (m.type === 'ob_showcase') playShowcase();
   else if (m.type === 'ob_showcase_warm') warmShowcase();
@@ -3118,7 +3138,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
-  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); refreshCodex(); }
+  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); send({ type: 'panel', msg: langMessage(uiLang()) }); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); refreshCodex(); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
   else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {
@@ -3135,6 +3155,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
   else if (m.type === 'ui_ready') {
+    ui(langMessage(uiLang()));
     retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say(`${notes.join(' ')} Do it on the Model page in ${PANEL}.`, 'concerned'); } });
     ui({ kind: 'sound', on: config.sound });
     notchUi();
@@ -3371,3 +3392,6 @@ if (!config.onboarded) send({ type: 'onboarding' });
   if (w.seen !== config.seenVersion) { if (w.open) config.whatsNewFrom = w.from; config.seenVersion = w.seen; saveConfig(); }
   if (w.open) setTimeout(() => openPanel('whatsnew'), 2500);
 }
+// The computer's languages, for the interface language 'auto' (i18n.mjs): read once, last, so everything it touches
+// (the panel, the menu) exists by then.
+osLanguages().then((list) => { osLangs = list; broadcastLang(); menu(); }).catch(() => {});
