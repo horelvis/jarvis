@@ -11,6 +11,12 @@
   const invoke = window.__TAURI__?.core?.invoke ?? preview();
   const send = (msg) => invoke('sidecar_send', { msg }).catch(() => {});
   const sfx = (name, arg) => Jarvis.sfx?.play(name, arg);
+  // The interface language (jarvis/i18n.js): t('Continue') is its translation, or the English itself.
+  // Without it, the English with its {name} placeholders filled.
+  const t = (text, vars) => (window.Jarvis && Jarvis.t ? Jarvis.t(text, vars)
+    : String(text).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? String(vars[k]) : m)));
+  // A translated line with one element in it: t('Try it: hold {keys} and say hi') around the keycaps.
+  const around = (line, node) => { const [a, b = ''] = line.split(/\{\w+\}/); return [a, node, b]; };
 
   // ---------------------------------------------------------------- the Sidekick
   const canvas = $('jarvis'), ctx = canvas.getContext('2d'), quipEl = $('quip'), tailEl = $('quip-tail');
@@ -128,17 +134,16 @@
   let copyLink = null;
   function showError(id, text, copy = false) {
     const e = $(id);
-    const link = copy ? el('button', { className: 'link', type: 'button', textContent: 'Copy details', onclick: () => { copyLink = link; send({ type: 'copy_problem' }); } }) : null;
+    const link = copy ? el('button', { className: 'link', type: 'button', textContent: t('Copy details'), onclick: () => { copyLink = link; send({ type: 'copy_problem' }); } }) : null;
     e.replaceChildren(el('span', { textContent: text, title: text }), ...(link ? [link] : []));
     e.removeAttribute('title'); e.hidden = false;
   }
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  const CHEERS = ['Got it!', 'Nice!', 'Perfect.', 'Yes!'];
+  const CHEERS = () => [t('Got it!'), t('Nice!'), t('Perfect.'), t('Yes!')];
   const isMac = () => state?.platform === 'darwin';
   const isLinux = () => state?.platform === 'linux';
   // Wayland: no app may hold shortcuts, so these are the commands to bind in the desktop's settings (else null).
   const bind = () => state?.bind ?? null;
-  const thisPC = () => (isLinux() ? 'this computer' : 'this PC');
   // Ask About an Area and circling while talking: macOS and Windows (the sidecar says which this computer has).
   const canSnap = () => state?.snap ?? isMac();
   const canCircle = () => state?.circle ?? isMac();
@@ -154,6 +159,8 @@
   const ACC_MOD = { Control: 'control', Alt: 'option', Shift: 'shift', Command: 'command' };
   const keyLabel = (code) => code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow/, '') .replace('Backquote', '`').replace('Minus', '-').replace('Equal', '=').replace('BracketLeft', '[').replace('BracketRight', ']').replace('Backslash', '\\').replace('Semicolon', ';').replace('Quote', "'").replace('Comma', ',').replace('Period', '.').replace('Slash', '/');
   const capsFor = (mods, key) => [...[...mods].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((x) => MOD[x]), ...(key ? [keyLabel(key)] : [])];
+  // A pair of keys read out: "Control and Option" on a Mac, "Ctrl and Alt" elsewhere.
+  const keyNames = (c) => c.map((x) => (isMac() ? x[0].toUpperCase() + x.slice(1) : PC_MOD[x])).reduce((a, b) => t('{a} and {b}', { a, b }));
   const accelCaps = (accel) => { const parts = accel.split('+'); return capsFor(parts.slice(0, -1).map((p) => ACC_MOD[p]), parts.at(-1)); };
   const TRAY_SVG = '<svg class="trayicon" viewBox="0 0 36 36" aria-hidden="true" fill="currentColor"><rect x="30" y="3" width="2" height="2"/><rect x="27" y="6" width="2" height="2"/><rect x="30" y="6" width="2" height="2"/><rect x="33" y="6" width="2" height="2"/><rect x="30" y="9" width="2" height="2"/><rect x="6" y="12" width="2" height="2"/><rect x="9" y="12" width="2" height="2"/><rect x="12" y="12" width="2" height="2"/><rect x="15" y="12" width="2" height="2"/><rect x="3" y="15" width="2" height="2"/><rect x="6" y="15" width="2" height="2"/><rect x="9" y="15" width="2" height="2"/><rect x="12" y="15" width="2" height="2"/><rect x="15" y="15" width="2" height="2"/><rect x="18" y="15" width="2" height="2"/><rect x="0" y="18" width="2" height="2"/><rect x="3" y="18" width="2" height="2"/><rect x="9" y="18" width="2" height="2"/><rect x="12" y="18" width="2" height="2"/><rect x="18" y="18" width="2" height="2"/><rect x="21" y="18" width="2" height="2"/><rect x="0" y="21" width="2" height="2"/><rect x="3" y="21" width="2" height="2"/><rect x="9" y="21" width="2" height="2"/><rect x="12" y="21" width="2" height="2"/><rect x="18" y="21" width="2" height="2"/><rect x="21" y="21" width="2" height="2"/><rect x="0" y="24" width="2" height="2"/><rect x="3" y="24" width="2" height="2"/><rect x="6" y="24" width="2" height="2"/><rect x="9" y="24" width="2" height="2"/><rect x="12" y="24" width="2" height="2"/><rect x="15" y="24" width="2" height="2"/><rect x="18" y="24" width="2" height="2"/><rect x="21" y="24" width="2" height="2"/><rect x="3" y="27" width="2" height="2"/><rect x="6" y="27" width="2" height="2"/><rect x="9" y="27" width="2" height="2"/><rect x="12" y="27" width="2" height="2"/><rect x="15" y="27" width="2" height="2"/><rect x="18" y="27" width="2" height="2"/><rect x="6" y="30" width="2" height="2"/><rect x="9" y="30" width="2" height="2"/><rect x="12" y="30" width="2" height="2"/><rect x="15" y="30" width="2" height="2"/></svg>';
   const capsEl = (caps) => { const s = el('span', { className: 'caps' }); for (const c of caps) s.append(el('kbd', { className: 'px cap', textContent: c })); return s; };
@@ -172,17 +179,18 @@
         const vm = state?.voiceModel;
         if (!state?.voice || !vm) return [];
         return [
-          { id: 'mic', title: 'Microphone', desc: this.sys.input === false ? 'No microphone found yet. Plug one in.' : 'So you can talk to me.', pane: 'privacy-microphone' },
-          { id: 'voice', title: 'My voice', desc: vm.status === 'error' ? vm.error : vm.status === 'downloading' ? `Downloading ${vm.size}. You can keep going.` : vm.status === 'ready' ? `Speech stays on ${thisPC()}.` : `One-time download, ${vm.size}. Speech stays on this PC.` },
+          { id: 'mic', title: t('Microphone'), desc: this.sys.input === false ? t('No microphone found yet. Plug one in.') : t('So you can talk to me.'), pane: 'privacy-microphone' },
+          { id: 'voice', title: t('My voice'), desc: vm.status === 'error' ? vm.error : vm.status === 'downloading' ? t('Downloading {size}. You can keep going.', { size: vm.size })
+            : vm.status === 'ready' ? (isLinux() ? t('Speech stays on this computer.') : t('Speech stays on this PC.')) : t('One-time download, {size}. Speech stays on this PC.', { size: vm.size }) },
         ];
       }
       return [
-        { id: 'mic', title: 'Microphone', desc: 'So you can talk to me.', pane: 'Privacy_Microphone' },
-        ...(this.sys.speechNeeded ? [{ id: 'speech', title: 'Speech recognition', desc: 'Turns your voice into text.', pane: 'Privacy_SpeechRecognition' }] : []),
-        { id: 'screen', title: 'Screen recording', pane: 'Privacy_ScreenCapture', bad: this.shot === 'failed',
-          desc: this.shot === 'failed' ? "Can't see yet. Reopen me." : this.shot === 'checking' ? 'Taking one test screenshot.' : 'So I can see your screen.' },
-        { id: 'accessibility', title: 'Control apps', desc: 'Fill in forms and click for you.', pane: 'Privacy_Accessibility' },
-        { id: 'files', title: 'Your files', desc: 'Desktop, Documents, Downloads.', pane: 'Privacy_FilesAndFolders' },
+        { id: 'mic', title: t('Microphone'), desc: t('So you can talk to me.'), pane: 'Privacy_Microphone' },
+        ...(this.sys.speechNeeded ? [{ id: 'speech', title: t('Speech recognition'), desc: t('Turns your voice into text.'), pane: 'Privacy_SpeechRecognition' }] : []),
+        { id: 'screen', title: t('Screen recording'), pane: 'Privacy_ScreenCapture', bad: this.shot === 'failed',
+          desc: this.shot === 'failed' ? t("Can't see yet. Reopen me.") : this.shot === 'checking' ? t('Taking one test screenshot.') : t('So I can see your screen.') },
+        { id: 'accessibility', title: t('Control apps'), desc: t('Fill in forms and click for you.'), pane: 'Privacy_Accessibility' },
+        { id: 'files', title: t('Your files'), desc: t('Desktop, Documents, Downloads.'), pane: 'Privacy_FilesAndFolders' },
       ];
     },
     status(id) {
@@ -197,20 +205,20 @@
     // A voice download that's under way counts: it carries on after the guide closes.
     done() { return this.rows().every((r) => this.status(r.id) === 'granted' || (r.id === 'voice' && state.voiceModel.status === 'downloading')); },
     async allow(r) {
-      if (r.id === 'voice') { send({ type: 'ob_voice_model' }); act('hype'); quip('Downloading! Keep going', 3); return; }
+      if (r.id === 'voice') { send({ type: 'ob_voice_model' }); act('hype'); quip(t('Downloading! Keep going'), 3); return; }
       this.waiting = r.id; this.asked[r.id] = true; this.render();
       poseFn = POSE.point(1.7, -0.1);
-      if (r.id === 'files') { quip('Click OK when it asks!'); send({ type: 'ob_files', request: true }); return; }
+      if (r.id === 'files') { quip(t('Click OK when it asks!')); send({ type: 'ob_files', request: true }); return; }
       if (r.id === 'screen' || r.id === 'accessibility') {
         // Straight to the Settings pane, skipping macOS's "Open System Settings?" dialog; the panel under
         // Settings has my icon to drag into the list. Screen Recording only counts after a relaunch.
         this.waiting = null;
         this.openSettings(r);
-        quip('Drag me into the list!', 5);
+        quip(t('Drag me into the list!'), 5);
         this.render();
         return;
       }
-      quip('Click Allow when it asks!');
+      quip(t('Click Allow when it asks!'));
       const res = await invoke('perm_request', { kind: r.id });
       this.apply(res);
       if (this.waiting === r.id) this.waiting = null;
@@ -234,7 +242,7 @@
       this.shot = 'checking'; this.render();
       const res = await invoke('screen_check').catch(() => null);
       this.shot = res?.seen || res?.unsupported ? 'ok' : 'failed';
-      if (this.shot === 'failed' && at('perms')) { act('upset'); quip('Switch me on, then Reopen', 5); }
+      if (this.shot === 'failed' && at('perms')) { act('upset'); quip(t('Switch me on, then Reopen'), 5); }
       this.render();
     },
     applyFiles(status) {
@@ -244,26 +252,28 @@
     render() {
       const list = $('perm-rows');
       const rows = this.rows();
-      $('perm-lead').textContent = isMac() ? 'Only used when you ask me something.' : rows.length ? `One download so I can hear you. Your voice never leaves ${thisPC()}.` : 'Nothing to allow here. Just one choice below.';
+      $('perm-lead').textContent = isMac() ? t('Only used when you ask me something.')
+        : rows.length ? (isLinux() ? t('One download so I can hear you. Your voice never leaves this computer.') : t('One download so I can hear you. Your voice never leaves this PC.'))
+        : t('Nothing to allow here. Just one choice below.');
       const firstPending = rows.find((r) => this.status(r.id) !== 'granted');
       list.replaceChildren(...rows.map((r) => {
         const st = this.status(r.id);
         let side;
-        if (r.id === 'voice' && st === 'granted') side = okMark('Ready');
+        if (r.id === 'voice' && st === 'granted') side = okMark(t('Ready'));
         else if (r.id === 'voice' && state.voiceModel.status === 'downloading') side = dlMeter(state.voiceModel);
-        else if (r.id === 'voice') side = el('button', { className: `px btn ${state.voiceModel.status === 'error' ? 'ghost' : 'primary'}`, type: 'button', textContent: state.voiceModel.status === 'error' ? 'Retry' : 'Download', onclick: () => this.allow(r) });
-        else if (r.id === 'screen' && this.shot === 'checking') side = el('span', { className: 'waiting', textContent: 'Checking…' });
+        else if (r.id === 'voice') side = el('button', { className: `px btn ${state.voiceModel.status === 'error' ? 'ghost' : 'primary'}`, type: 'button', textContent: state.voiceModel.status === 'error' ? t('Retry') : t('Download'), onclick: () => this.allow(r) });
+        else if (r.id === 'screen' && this.shot === 'checking') side = el('span', { className: 'waiting', textContent: t('Checking…') });
         else if (r.id === 'screen' && this.shot === 'failed') side = el('span', { className: 'pair' },
-          el('button', { className: 'px btn ghost', type: 'button', textContent: 'Reopen', onclick: () => { quip('Be right back!'); setTimeout(() => invoke('relaunch'), 400); } }),
-          el('button', { className: 'px btn primary', type: 'button', textContent: 'Try again', onclick: () => { this.shot = 'idle'; this.checkShot(); } }));
-        else if (st === 'granted') side = okMark(this.asked[r.id] || !isMac() ? 'Allowed' : 'Already allowed');
-        else if (this.waiting === r.id) side = el('span', { className: 'waiting', textContent: 'Waiting for you…' });
+          el('button', { className: 'px btn ghost', type: 'button', textContent: t('Reopen'), onclick: () => { quip(t('Be right back!')); setTimeout(() => invoke('relaunch'), 400); } }),
+          el('button', { className: 'px btn primary', type: 'button', textContent: t('Try again'), onclick: () => { this.shot = 'idle'; this.checkShot(); } }));
+        else if (st === 'granted') side = okMark(this.asked[r.id] || !isMac() ? t('Allowed') : t('Already allowed'));
+        else if (this.waiting === r.id) side = el('span', { className: 'waiting', textContent: t('Waiting for you…') });
         else if (r.id === 'screen' && this.asked.screen) side = el('span', { className: 'pair' },
-          el('button', { className: 'px btn ghost', type: 'button', textContent: 'Settings', onclick: () => { this.openSettings(r); quip('Switch on Jarvis'); } }),
-          el('button', { className: 'px btn primary', type: 'button', textContent: 'Reopen', onclick: () => { quip('Be right back!'); setTimeout(() => invoke('relaunch'), 400); } }));
-        else if (st === 'denied' || this.asked[r.id]) side = el('button', { className: 'px btn ghost', type: 'button', textContent: 'Open Settings', onclick: () => { this.openSettings(r); quip(isMac() ? 'Switch Jarvis on!' : 'Turn on desktop apps!', 4); } });
-        else if (!isMac()) side = el('span', { className: 'waiting', textContent: 'Checking…' });
-        else side = el('button', { className: 'px btn primary', type: 'button', textContent: 'Allow', onclick: () => this.allow(r) });
+          el('button', { className: 'px btn ghost', type: 'button', textContent: t('Settings'), onclick: () => { this.openSettings(r); quip(t('Switch on Jarvis')); } }),
+          el('button', { className: 'px btn primary', type: 'button', textContent: t('Reopen'), onclick: () => { quip(t('Be right back!')); setTimeout(() => invoke('relaunch'), 400); } }));
+        else if (st === 'denied' || this.asked[r.id]) side = el('button', { className: 'px btn ghost', type: 'button', textContent: t('Open Settings'), onclick: () => { this.openSettings(r); quip(isMac() ? t('Switch Jarvis on!') : t('Turn on desktop apps!'), 4); } });
+        else if (!isMac()) side = el('span', { className: 'waiting', textContent: t('Checking…') });
+        else side = el('button', { className: 'px btn primary', type: 'button', textContent: t('Allow'), onclick: () => this.allow(r) });
         const li = el('li', { className: `px row${st === 'granted' ? ' granted' : r === firstPending ? ' focus' : ''}`, id: `perm-${r.id}` },
           el('div', {}, el('h2', { textContent: r.title }), el('p', { textContent: r.desc, title: r.desc, className: r.bad || (r.id === 'voice' && state.voiceModel.status === 'error') ? 'bad' : '' })), side);
         return li;
@@ -271,29 +281,29 @@
       // Not an OS permission, but the agent's other half: settle it here too.
       const sw = el('button', { className: 'px switch', type: 'button', role: 'switch' });
       sw.setAttribute('aria-checked', String(!!state?.actions));
-      sw.setAttribute('aria-label', 'Let me edit files and run commands');
-      sw.onclick = () => { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); send({ type: 'set_actions', on }); if (on) { act('hype'); quip("I'll be careful!"); } };
+      sw.setAttribute('aria-label', t('Let me edit files and run commands'));
+      sw.onclick = () => { const on = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(on)); send({ type: 'set_actions', on }); if (on) { act('hype'); quip(t("I'll be careful!")); } };
       list.append(el('li', { className: 'px row' },
-        el('div', {}, el('h2', { textContent: 'Edit files and run commands' }), el('p', { textContent: 'Off: I can look, never change.' })), sw));
+        el('div', {}, el('h2', { textContent: t('Edit files and run commands') }), el('p', { textContent: t('Off: I can look, never change.') })), sw));
       // Only an installed copy can start at login, so the row is hidden otherwise (login is null).
       if (state?.login != null) {
         const ls = el('button', { className: 'px switch', type: 'button', role: 'switch' });
         ls.setAttribute('aria-checked', String(!!state.login));
-        ls.setAttribute('aria-label', 'Open Jarvis at login');
-        ls.onclick = () => { const on = ls.getAttribute('aria-checked') !== 'true'; ls.setAttribute('aria-checked', String(on)); send({ type: 'set_login', on }); if (on) quip("See you every morning!"); };
+        ls.setAttribute('aria-label', t('Open Jarvis at login'));
+        ls.onclick = () => { const on = ls.getAttribute('aria-checked') !== 'true'; ls.setAttribute('aria-checked', String(on)); send({ type: 'set_login', on }); if (on) quip(t('See you every morning!')); };
         list.append(el('li', { className: 'px row' },
-          el('div', {}, el('h2', { textContent: 'Open at login' }), el('p', { textContent: 'Start with your computer.' })), ls));
+          el('div', {}, el('h2', { textContent: t('Open at login') }), el('p', { textContent: t('Start with your computer.') })), ls));
       }
 
       if (this.guiding && this.status(this.guiding) === 'granted') this.unguide();
 
       const screenStuck = isMac() && this.asked.screen && this.status('screen') !== 'granted';
-      if (screenStuck && !this.hinted && this.waiting !== 'screen') { this.hinted = true; setTimeout(() => at('perms') && quip('Switched me on? Hit Reopen', 5), 6000); }
+      if (screenStuck && !this.hinted && this.waiting !== 'screen') { this.hinted = true; setTimeout(() => at('perms') && quip(t('Switched me on? Hit Reopen'), 5), 6000); }
 
       // Cheer for anything that just turned green.
       for (const r of rows) {
         const g = this.status(r.id) === 'granted';
-        if (g && !this.seen.has(r.id)) { this.seen.add(r.id); if (at('perms') && this.since && clock - this.since > 0.8) { act('hype'); quip(pick(CHEERS)); } }
+        if (g && !this.seen.has(r.id)) { this.seen.add(r.id); if (at('perms') && this.since && clock - this.since > 0.8) { act('hype'); quip(pick(CHEERS())); } }
       }
       if (at('perms')) {
         if (firstPending && this.waiting == null) { poseFn = POSE.point(1.7, -0.1); aim($(`perm-${firstPending.id}`)); }
@@ -311,8 +321,8 @@
       setTimeout(() => {
         if (!at('perms')) return;
         const left = perms.rows().filter((r) => perms.status(r.id) !== 'granted').length;
-        if (!isMac()) quip(left === 0 ? 'Already sorted!' : perms.status('mic') === 'denied' ? 'Unblock the mic' : 'Grab my voice!');
-        else quip(left === 0 ? 'Already sorted!' : left === 1 ? 'Just one to allow' : 'Tap Allow on each one');
+        if (!isMac()) quip(left === 0 ? t('Already sorted!') : perms.status('mic') === 'denied' ? t('Unblock the mic') : t('Grab my voice!'));
+        else quip(left === 0 ? t('Already sorted!') : left === 1 ? t('Just one to allow') : t('Tap Allow on each one'));
       }, 900);
       const tick = async () => {
         perms.apply(await invoke('perm_status'));
@@ -342,7 +352,7 @@
   }
   function dlMeter(vm) {
     const meter = el('span', { className: 'dl', role: 'progressbar' }, ...Array.from({ length: 10 }, () => el('i')));
-    meter.setAttribute('aria-label', 'Voice download');
+    meter.setAttribute('aria-label', t('Voice download'));
     meter.setAttribute('aria-valuemin', '0'); meter.setAttribute('aria-valuemax', '100');
     const wrap = el('span', { className: 'dl-wrap' }, meter, el('span', { className: 'waiting dl-pct', ariaHidden: 'true' }));
     fillMeter(meter, vm);
@@ -374,7 +384,7 @@
       const live = ai.ver() === 'live';
       if (live) ai.key = 'gemini';
       const kept = $('ai-version').contains(document.activeElement); // a re-render keeps keyboard focus on the pick
-      $('ai-version').replaceChildren(...[['classic', 'Classic', 'Type or talk, any AI you have'], ['live', 'Live', 'Talk out loud in real time, uses Gemini']].map(([id, name, sub]) => {
+      $('ai-version').replaceChildren(...[['classic', 'Classic', t('Type or talk, any AI you have')], ['live', 'Live', t('Talk out loud in real time, uses Gemini')]].map(([id, name, sub]) => {
         const checked = ai.ver() === id;
         const b = el('button', { className: 'px prov', type: 'button', role: 'radio', tabIndex: checked ? 0 : -1 },
           el('span', { textContent: name }), led(checked ? 'on' : ''), el('small', { textContent: sub }));
@@ -383,28 +393,28 @@
         return b;
       }));
       if (kept) $('ai-version').querySelector('[aria-checked="true"]')?.focus();
-      $('ai-lead').textContent = live ? (ai.geminiOn() ? "Live talks through Gemini. Your Gemini key is connected, you're set." : 'Live talks through Gemini. Paste a Gemini API key, it is free to get.')
-        : ai.mode === 'key' ? 'Pick where your key is from, then paste it.' : "Sign in with an AI account you have. Using GG Coder? You're already in.";
+      $('ai-lead').textContent = live ? (ai.geminiOn() ? t("Live talks through Gemini. Your Gemini key is connected, you're set.") : t('Live talks through Gemini. Paste a Gemini API key, it is free to get.'))
+        : ai.mode === 'key' ? t('Pick where your key is from, then paste it.') : t("Sign in with an AI account you have. Using GG Coder? You're already in.");
       $('providers').hidden = live || ai.mode !== 'signin';
       $('key-providers').hidden = live || ai.mode !== 'key';
       $('key-toggle').hidden = live;
-      $('key-toggle').textContent = ai.mode === 'key' ? 'Sign in instead' : 'Use an API key instead';
+      $('key-toggle').textContent = ai.mode === 'key' ? t('Sign in instead') : t('Use an API key instead');
       const gem = (state?.apikey ?? []).find((p) => p.id === 'gemini');
       $('providers').replaceChildren(...(state?.oauth ?? []).map((p) => {
         const busy = ai.busy === p.id;
         const b = el('button', { className: `px prov${p.connected ? ' on' : ''}${busy ? ' busy' : ''}`, type: 'button' },
           el('span', { textContent: p.name }), led(p.connected ? 'on' : busy ? 'busy' : ''),
-          el('small', { textContent: busy ? ai.waitText() : p.connected ? 'Connected' : p.company }));
-        if (busy) b.setAttribute('aria-label', `${p.name}: ${ai.waitText()}. Click to cancel.`);
+          el('small', { textContent: busy ? ai.waitText() : p.connected ? t('Connected') : p.company }));
+        if (busy) b.setAttribute('aria-label', t('{name}: {status}. Click to cancel.', { name: p.name, status: ai.waitText() }));
         b.onclick = () => (busy ? ai.cancel() : ai.login(p));
         return b;
       }), ...(gem ? [ai.geminiCard(gem)] : []));
       $('key-providers').replaceChildren(...(state?.apikey ?? []).map((p) => {
         const busy = ai.keyBusy === p.id;
         // One line each, so fourteen fit with the key field under them: the light says Connected (and the field's label).
-        const b = el('button', { className: `px prov${p.connected ? ' on' : ''}${busy ? ' busy' : ''}`, type: 'button', title: p.connected ? `${p.name}: connected` : '' },
+        const b = el('button', { className: `px prov${p.connected ? ' on' : ''}${busy ? ' busy' : ''}`, type: 'button', title: p.connected ? t('{name}: connected', { name: p.name }) : '' },
           el('span', { textContent: p.name }), led(p.connected ? 'on' : busy ? 'busy' : ''));
-        b.setAttribute('aria-label', `${p.name}${busy ? ', checking the key' : p.connected ? ', connected' : ''}`);
+        b.setAttribute('aria-label', busy ? t('{name}, checking the key', { name: p.name }) : p.connected ? t('{name}, connected', { name: p.name }) : p.name);
         b.setAttribute('aria-pressed', String(ai.key === p.id));
         b.onclick = () => ai.pickKey(p);
         return b;
@@ -414,10 +424,10 @@
       $('key-form').hidden = !k || !(live || ai.mode === 'key' || ai.key === 'gemini');
       if (k) {
         const on = k.connected || (k.id === 'gemini' && ai.geminiOn());
-        $('key-label').textContent = on ? `${k.name} is connected. Paste a new key to replace it` : `Paste your ${k.name} API key`;
+        $('key-label').textContent = on ? t('{name} is connected. Paste a new key to replace it', { name: k.name }) : t('Paste your {name} API key', { name: k.name });
         $('key-link').hidden = !k.link;
-        $('key-link').textContent = k.id === 'gemini' ? 'Get a free key' : 'Get a key';
-        $('key-link').setAttribute('aria-label', `Get a ${k.id === 'gemini' ? 'free ' : ''}${k.name} API key (opens your browser)`);
+        $('key-link').textContent = k.id === 'gemini' ? t('Get a free key') : t('Get a key');
+        $('key-link').setAttribute('aria-label', k.id === 'gemini' ? t('Get a free {name} API key (opens your browser)', { name: k.name }) : t('Get a {name} API key (opens your browser)', { name: k.name }));
         $('key-save').disabled = !!ai.keyBusy;
       }
       nav();
@@ -427,8 +437,8 @@
       const busy = ai.keyBusy === 'gemini', on = g.connected || ai.geminiOn(), open = ai.key === 'gemini';
       const b = el('button', { className: `px prov${on ? ' on' : ''}${busy ? ' busy' : ''}`, type: 'button' },
         el('span', { textContent: 'Gemini' }), led(on ? 'on' : busy ? 'busy' : ''),
-        el('small', { textContent: busy ? 'Checking the key…' : on ? 'Connected' : 'Google' }));
-      b.setAttribute('aria-label', `Gemini, Google${busy ? ', checking the key' : on ? ', connected' : ''}. Opens the key field`);
+        el('small', { textContent: busy ? t('Checking the key…') : on ? t('Connected') : 'Google' }));
+      b.setAttribute('aria-label', busy ? t('Gemini, Google, checking the key. Opens the key field') : on ? t('Gemini, Google, connected. Opens the key field') : t('Gemini, Google. Opens the key field'));
       b.setAttribute('aria-controls', 'key-form');
       b.setAttribute('aria-expanded', String(open));
       b.onclick = () => {
@@ -443,16 +453,16 @@
       ai.version = id; ai.mode = 'signin'; ai.key = id === 'live' ? 'gemini' : null;
       $('login-error').hidden = true;
       send({ type: 'ob_voicemode', mode: id });
-      quip(id === 'live' ? 'Ooh, real-time talk!' : 'Classic it is', 2.4);
+      quip(id === 'live' ? t('Ooh, real-time talk!') : t('Classic it is'), 2.4);
       ai.render();
     },
     // What the waiting card says: Claude's download progress, else how to get out of it.
     waitText() {
       const st = ai.status, pct = /(\d+)%/.exec(st)?.[1], mb = /(\d+) MB/.exec(st)?.[1];
-      if (/^Downloading/.test(st)) return pct ? `Downloading ${pct}%` : mb ? `Downloading ${mb} MB` : 'Downloading…';
-      if (/^Checking/.test(st)) return 'Checking download…';
-      if (/^Unpacking/.test(st)) return 'Unpacking…';
-      return 'Waiting… click to cancel';
+      if (/^Downloading/.test(st)) return pct ? t('Downloading {pct}%', { pct }) : mb ? t('Downloading {mb} MB', { mb }) : t('Downloading…');
+      if (/^Checking/.test(st)) return t('Checking download…');
+      if (/^Unpacking/.test(st)) return t('Unpacking…');
+      return t('Waiting… click to cancel');
     },
     login(p) {
       if (ai.busy) ai.stop();
@@ -460,12 +470,12 @@
       ai.busy = p.id; ai.status = ''; ai.loginId = `g${Date.now().toString(36)}`;
       $('login-error').hidden = true; ai.render();
       poseFn = POSE.think();
-      quip(p.id === 'anthropic' ? 'Claude takes a minute' : "Sign in there. I'll wait!", 3.2);
+      quip(p.id === 'anthropic' ? t('Claude takes a minute') : t("Sign in there. I'll wait!"), 3.2);
       send({ type: 'ob_login', provider: p.id, id: ai.loginId });
       ai.arm();
     },
     // The 3 minutes restart whenever there's progress (Claude's one-time download can take a while).
-    arm() { clearTimeout(ai.timer); ai.timer = setTimeout(() => ai.cancel('Took too long. Try again?'), LOGIN_MS); },
+    arm() { clearTimeout(ai.timer); ai.timer = setTimeout(() => ai.cancel(t('Took too long. Try again?')), LOGIN_MS); },
     stop() {
       clearTimeout(ai.timer);
       if (ai.loginId) send({ type: 'ob_login_cancel', id: ai.loginId });
@@ -475,8 +485,8 @@
     cancel(why) {
       if (!ai.busy) return;
       ai.stop();
-      if (why) { showError('login-error', why); quip('Hmm. Try again?'); }
-      else quip('Okay, stopped.');
+      if (why) { showError('login-error', why); quip(t('Hmm. Try again?')); }
+      else quip(t('Okay, stopped.'));
       ai.render();
     },
     pickKey(p) {
@@ -490,13 +500,13 @@
       if (msg.phase === 'status') { ai.status = String(msg.text ?? ''); ai.arm(); ai.render(); return; }
       clearTimeout(ai.timer);
       ai.busy = null; ai.loginId = null; ai.status = ''; ai.keyBusy = null; poseFn = null;
-      if (msg.phase === 'done') { act('hype'); quip('Ooh, a brain!'); $('code-form').hidden = true; }
-      else { showError('login-error', msg.error || "That didn't work. Try again.", msg.copy); quip('Hmm. Try again?'); }
+      if (msg.phase === 'done') { act('hype'); quip(t('Ooh, a brain!')); $('code-form').hidden = true; }
+      else { showError('login-error', msg.error || t("That didn't work. Try again."), msg.copy); quip(t('Hmm. Try again?')); }
       ai.render();
     },
     enter() {
       ai.render();
-      setTimeout(() => at('ai') && quip(ai.ready() ? 'Already connected!' : 'Classic or Live?'), 700);
+      setTimeout(() => at('ai') && quip(ai.ready() ? t('Already connected!') : t('Classic or Live?')), 700);
       if (ai.ready()) setTimeout(() => at('ai') && act('hype'), 900);
       else poseFn = POSE.point(1.7, 0.05);
       aim($('ai-version'));
@@ -512,8 +522,8 @@
     send({ type: 'answer', id: askId, text: v });
     askId = null; $('code-form').hidden = true; $('code-input').value = '';
   });
-  for (const [id, type, line] of [['autolisten-switch', 'ob_autolisten', "I'll listen right after."], ['wake-switch', 'ob_wake', 'Just say hey!'], ['lite-switch', 'ob_lite', 'Light and quick!']]) {
-    $(id).addEventListener('click', () => { const on = $(id).getAttribute('aria-checked') !== 'true'; $(id).setAttribute('aria-checked', String(on)); send({ type, on }); if (on) quip(line); });
+  for (const [id, type, line] of [['autolisten-switch', 'ob_autolisten', () => t("I'll listen right after.")], ['wake-switch', 'ob_wake', () => t('Just say hey!')], ['lite-switch', 'ob_lite', () => t('Light and quick!')]]) {
+    $(id).addEventListener('click', () => { const on = $(id).getAttribute('aria-checked') !== 'true'; $(id).setAttribute('aria-checked', String(on)); send({ type, on }); if (on) quip(line()); });
   }
   $('key-toggle').addEventListener('click', () => {
     ai.mode = ai.mode === 'key' ? 'signin' : 'key';
@@ -523,7 +533,7 @@
   });
   $('key-link').addEventListener('click', () => {
     const k = (state?.apikey ?? []).find((p) => p.id === ai.key);
-    if (k?.link) { send({ type: 'open_link', url: k.link }); quip('Copy it, then paste here'); }
+    if (k?.link) { send({ type: 'open_link', url: k.link }); quip(t('Copy it, then paste here')); }
   });
   $('key-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -545,8 +555,8 @@
   // the UI: the #fish-link button in index.html reads "Get a free key (affiliate link)".
   const FISH_URL = 'https://fish.audio/?fpr=o3gtlu';
   const TTS = {
-    fish: { name: 'Fish Audio', link: FISH_URL, get: 'Get a free key (affiliate link)', note: 'Spoken replies are billed to your own Fish Audio account.', send: 'ob_fishkey' },
-    gemini: { name: 'Gemini', link: 'https://aistudio.google.com/apikey', get: 'Get a free key', note: 'Spoken replies are billed to your own Google AI Studio account.', send: 'ob_geminikey' },
+    fish: { name: 'Fish Audio', link: FISH_URL, get get() { return t('Get a free key (affiliate link)'); }, get note() { return t('Spoken replies are billed to your own Fish Audio account.'); }, send: 'ob_fishkey' },
+    gemini: { name: 'Gemini', link: 'https://aistudio.google.com/apikey', get get() { return t('Get a free key'); }, get note() { return t('Spoken replies are billed to your own Google AI Studio account.'); }, send: 'ob_geminikey' },
     voicestudio: { name: 'VoiceStudio', local: true },
   };
   // A row on this step coming or going: grows into its room and fades in, or the reverse, rather than popping.
@@ -579,12 +589,12 @@
     ready: () => replies.live() || replies.mode() === 'text' || replies.on(),
     render() {
       if (replies.live()) return replies.renderLive();
-      $('voice-lead').textContent = 'Text shows in my bubbles. Voice also says it out loud. Change it any time in the Jarvis panel.';
+      $('voice-lead').textContent = t('Text shows in my bubbles. Voice also says it out loud. Change it any time in the Jarvis panel.');
       $('replies').hidden = false;
-      const mode = replies.mode(), on = replies.on(), t = TTS[replies.tts()];
+      const mode = replies.mode(), on = replies.on(), tp = TTS[replies.tts()];
       const CARDS = [
-        ['text', 'Text only', 'Answers in my bubbles'],
-        ['voice', 'Voice + text', on ? 'Voice is on' : mode === 'voice' ? (t.local ? 'Needs VoiceStudio open' : `Needs a ${t.name} key`) : 'Said out loud too'],
+        ['text', t('Text only'), t('Answers in my bubbles')],
+        ['voice', t('Voice + text'), on ? t('Voice is on') : mode === 'voice' ? (tp.local ? t('Needs VoiceStudio open') : t('Needs a {name} key', { name: tp.name })) : t('Said out loud too')],
       ];
       $('replies').replaceChildren(...CARDS.map(([id, name, sub]) => {
         const checked = mode === id;
@@ -599,28 +609,28 @@
       showRow($('tts-row'), mode === 'voice');
       look.radios('tts', Object.entries(TTS).map(([id, x]) => [id, x.name]), replies.tts(), replies.provider);
       // VoiceStudio: ready (and its engine), or exactly why not.
-      const vs = t.local && state?.tts === replies.tts() ? state?.studio : null;
-      showRow($('studio-row'), mode === 'voice' && !!t.local);
-      $('studio-status').textContent = !vs || vs.checking ? 'Checking VoiceStudio…' : vs.ok ? `VoiceStudio is ready${vs.engine ? ` · ${vs.engine}` : ''}` : vs.message || "VoiceStudio isn't available.";
+      const vs = tp.local && state?.tts === replies.tts() ? state?.studio : null;
+      showRow($('studio-row'), mode === 'voice' && !!tp.local);
+      $('studio-status').textContent = !vs || vs.checking ? t('Checking VoiceStudio…') : vs.ok ? (vs.engine ? t('VoiceStudio is ready · {engine}', { engine: vs.engine }) : t('VoiceStudio is ready')) : vs.message || t("VoiceStudio isn't available.");
       $('studio-status').className = vs && !vs.checking && !vs.ok ? 'bad' : '';
       // The voices, once it can speak: Gemini's ("Kore · Firm"), or the ones saved in VoiceStudio.
-      showRow($('gvoice-row'), mode === 'voice' && t !== TTS.fish && saved);
-      const voices = t.local ? [{ id: 'default', label: 'Engine default' }, ...(vs?.voices ?? []).map((v) => ({ id: v.id, label: v.name }))]
+      showRow($('gvoice-row'), mode === 'voice' && tp !== TTS.fish && saved);
+      const voices = tp.local ? [{ id: 'default', label: t('Engine default') }, ...(vs?.voices ?? []).map((v) => ({ id: v.id, label: v.name }))]
         : (state?.geminiVoices ?? []).map((v) => ({ id: v.id, label: `${v.id} · ${v.style}` }));
       const list = JSON.stringify(voices);
       if ($('gvoice').dataset.list !== list) { $('gvoice').dataset.list = list; $('gvoice').replaceChildren(...voices.map((v) => el('option', { value: v.id, textContent: v.label }))); }
-      const picked = t.local ? vs?.voice ?? 'default' : state?.geminiVoice;
+      const picked = tp.local ? vs?.voice ?? 'default' : state?.geminiVoice;
       if (picked) $('gvoice').value = picked;
-      $('fish-link').textContent = t.get ?? '';
-      $('fish-note').textContent = t.note ?? '';
-      showRow($('fish-form'), mode === 'voice' && !t.local && (!saved || replies.changing));
-      showRow($('fish-change'), saved && mode === 'voice' && !t.local);
+      $('fish-link').textContent = tp.get ?? '';
+      $('fish-note').textContent = tp.note ?? '';
+      showRow($('fish-form'), mode === 'voice' && !tp.local && (!saved || replies.changing));
+      showRow($('fish-change'), saved && mode === 'voice' && !tp.local);
       // Gemini can already be speaking with the key added for the AI in the step before.
-      $('fish-change').textContent = replies.changing ? 'Keep my current key' : replies.tts() === 'gemini' && state?.geminiShared ? 'Using your Gemini AI key. Use a different one' : 'Change key';
-      $('fish-label').textContent = replies.changing ? `New ${t.name} API key` : `${t.name} API key`;
+      $('fish-change').textContent = replies.changing ? t('Keep my current key') : replies.tts() === 'gemini' && state?.geminiShared ? t('Using your Gemini AI key. Use a different one') : t('Change key');
+      $('fish-label').textContent = replies.changing ? t('New {name} API key', { name: tp.name }) : t('{name} API key', { name: tp.name });
       $('fish-change').setAttribute('aria-expanded', String(replies.changing));
       $('fish-save').disabled = replies.saving;
-      $('fish-save').textContent = replies.saving ? 'Checking…' : 'Save';
+      $('fish-save').textContent = replies.saving ? t('Checking…') : t('Save');
       // Talking hands-free (needs voice): open the mic for an answer, and wake on "Hey Jarvis" where there's a wake word.
       $('talk-rows').hidden = !state?.voice;
       $('wake-row').hidden = !(state?.wakeOk ?? isMac());
@@ -629,7 +639,7 @@
       nav();
     },
     renderLive() {
-      $('voice-lead').textContent = "In Live I talk back in real time with Gemini's voice. Pick the one you like.";
+      $('voice-lead').textContent = t("In Live I talk back in real time with Gemini's voice. Pick the one you like.");
       $('replies').hidden = true;
       for (const id of ['tts-row', 'studio-row', 'fish-form', 'fish-change']) showRow($(id), false);
       $('fish-error').hidden = true;
@@ -645,30 +655,30 @@
       if (replies.mode() === id && (id === 'text' || state?.replies === 'voice')) return;
       replies.pick = id; $('fish-error').hidden = true;
       if (id === 'text' || replies.hasKey() || TTS[replies.tts()].local) {
-        if (state?.replies === id) quip(id === 'text' ? 'Text it is!' : 'Voice it is!');
+        if (state?.replies === id) quip(id === 'text' ? t('Text it is!') : t('Voice it is!'));
         send({ type: 'ob_replies', mode: id });
       }
       replies.render();
-      if (id === 'voice' && !replies.hasKey() && !TTS[replies.tts()].local) { $('fish-input').focus(); quip(`Got a ${TTS[replies.tts()].name} key?`, 3); }
+      if (id === 'voice' && !replies.hasKey() && !TTS[replies.tts()].local) { $('fish-input').focus(); quip(t('Got a {name} key?', { name: TTS[replies.tts()].name }), 3); }
     },
     // One with a key saved (or VoiceStudio, which checks itself) speaks straight away; the others ask for a key first.
     provider(p) {
       replies.prov = p; replies.changing = false; $('fish-error').hidden = true; $('fish-input').value = '';
       if (replies.hasKey(p) || TTS[p].local) send({ type: 'ob_tts', provider: p });
       replies.render();
-      if (!replies.hasKey(p) && !TTS[p].local) { $('fish-input').focus(); quip(`Got a ${TTS[p].name} key?`, 3); }
+      if (!replies.hasKey(p) && !TTS[p].local) { $('fish-input').focus(); quip(t('Got a {name} key?', { name: TTS[p].name }), 3); }
     },
     onFish(msg) {
       replies.saving = false;
       if (msg.ok) { act('hype'); $('fish-error').hidden = true; replies.changing = false; replies.prov = null; }
-      else showError('fish-error', msg.error || "That key didn't work.", msg.copy);
+      else showError('fish-error', msg.error || t("That key didn't work."), msg.copy);
       replies.render();
     },
     enter() {
       replies.render();
       poseFn = POSE.point(1.7, 0.05);
       aim(replies.live() ? $('gvoice') : $('replies'));
-      setTimeout(() => at('voice') && quip(replies.live() ? 'Pick my voice!' : 'Should I talk out loud?', 3), 700);
+      setTimeout(() => at('voice') && quip(replies.live() ? t('Pick my voice!') : t('Should I talk out loud?'), 3), 700);
     },
     leave() { poseFn = null; },
   };
@@ -684,14 +694,14 @@
     replies.render();
     if (replies.changing) $('fish-input').focus();
   });
-  $('fish-link').addEventListener('click', () => { send({ type: 'open_link', url: TTS[replies.tts()].link }); quip('Copy it, then paste here'); });
+  $('fish-link').addEventListener('click', () => { send({ type: 'open_link', url: TTS[replies.tts()].link }); quip(t('Copy it, then paste here')); });
   $('gvoice').addEventListener('change', () => {
     const v = $('gvoice').value;
     if (replies.live()) { state.liveVoice = v; send({ type: 'ob_livevoice', voice: v }); }
     else if (TTS[replies.tts()].local) { if (state.studio) state.studio.voice = v === 'default' ? null : v; send({ type: 'ob_studiovoice', voice: v }); }
     else { state.geminiVoice = v; send({ type: 'ob_geminivoice', voice: v }); }
   });
-  $('find-show').addEventListener('click', () => { invoke('open_settings', { pane: 'taskbar' }); quip('Switch me on under Other system tray icons', 4); });
+  $('find-show').addEventListener('click', () => { invoke('open_settings', { pane: 'taskbar' }); quip(t('Switch me on under Other system tray icons'), 4); });
   $('studio-check').addEventListener('click', () => { if (state?.studio) state.studio = { checking: true, voice: state.studio.voice }; replies.render(); send({ type: 'ob_studiocheck' }); });
   $('fish-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -724,7 +734,7 @@
       if (!at('keys')) return;
       const heard = $('heard');
       if (msg.type === 'state' && msg.state === 'listening') {
-        voice.listening = true; heard.textContent = 'Listening…'; poseFn = POSE.listen(); sfx('listen');
+        voice.listening = true; heard.textContent = t('Listening…'); poseFn = POSE.listen(); sfx('listen');
       } else if (msg.type === 'level') voice.target = clamp(msg.v, 0, 1);
       else if (msg.type === 'partial') heard.textContent = msg.text;
       else if (msg.type === 'state' && msg.state === 'processing') { voice.listening = false; }
@@ -732,15 +742,15 @@
         voice.listening = false; poseFn = null;
         // Drawing (Mac): circling something while holding the keys marks it; the words arrive with that area.
         const drew = canCircle() && !!msg.area;
-        heard.textContent = drew ? `“${msg.text}” + your circle` : `“${msg.text}”`;
-        act('hype'); quip(drew ? 'I saw your circle!' : keys.heard && canCircle() && !keys.drew ? 'Now try circling!' : 'I heard you!'); sfx('heard');
+        heard.textContent = drew ? t('“{text}” + your circle', { text: msg.text }) : `“${msg.text}”`;
+        act('hype'); quip(drew ? t('I saw your circle!') : keys.heard && canCircle() && !keys.drew ? t('Now try circling!') : t('I heard you!')); sfx('heard');
         if (drew) keys.drew = true; else keys.heard = true;
         keys.tryLabel();
       } else if (msg.type === 'state' && msg.state === 'idle') { voice.listening = false; if (poseFn) poseFn = null; }
       else if (msg.type === 'error') {
         voice.listening = false; poseFn = null;
-        heard.textContent = msg.code === 'permission' ? 'I need the Microphone (step 2) to hear you.' : msg.code === 'nothing_heard' ? "Didn't catch that. Try again?" : 'Something went wrong. Try again?';
-        quip(msg.code === 'permission' ? 'I can’t hear you yet' : 'Again?');
+        heard.textContent = msg.code === 'permission' ? t('I need the Microphone (step 2) to hear you.') : msg.code === 'nothing_heard' ? t("Didn't catch that. Try again?") : t('Something went wrong. Try again?');
+        quip(msg.code === 'permission' ? t('I can’t hear you yet') : t('Again?'));
       }
       // Wayland: the Talk button turns into Send while it listens.
       if (bind() && msg.type === 'state') keys.tryLabel();
@@ -754,15 +764,15 @@
       $('talk-row').hidden = !state.voice;
       const b = bind();
       $('bind-row').hidden = !b; $('hotkey-row').hidden = !!b; $('chords').hidden = !!b;
-      $('talk-hint').textContent = b ? 'Press your talk key, talk, then press it again (or pause) to send.' : 'Hold to talk. Tap to listen hands-free.';
-      $('keys-lead').textContent = b ? 'Pick keys for these, and they work from anywhere.' : 'These work from anywhere. Change them if you like.';
+      $('talk-hint').textContent = b ? t('Press your talk key, talk, then press it again (or pause) to send.') : t('Hold to talk. Tap to listen hands-free.');
+      $('keys-lead').textContent = b ? t('Pick keys for these, and they work from anywhere.') : t('These work from anywhere. Change them if you like.');
       if (b) keys.renderBind(b);
       $('chords').replaceChildren(...chords().map((c) => {
         const on = same(c, k.talk);
         const b = el('button', { className: 'px chord', type: 'button', role: 'radio', tabIndex: on ? 0 : -1 }, capsEl(capsFor(c)));
         b.setAttribute('aria-checked', String(on));
-        b.setAttribute('aria-label', `Hold ${c.map((x) => (isMac() ? x[0].toUpperCase() + x.slice(1) : PC_MOD[x])).join(' and ')}`);
-        b.onclick = () => { if (!on) { send({ type: 'set_keys', talk: c }); quip('Ooh, fancy.'); } };
+        b.setAttribute('aria-label', t('Hold {keys}', { keys: keyNames(c) }));
+        b.onclick = () => { if (!on) { send({ type: 'set_keys', talk: c }); quip(t('Ooh, fancy.')); } };
         return b;
       }));
       // Type to me: a quick tap of a pair. Picking the pair the other shortcut has swaps the two (the sidecar does it).
@@ -770,57 +780,60 @@
         const on = !!k.write && same(c, k.write);
         const b = el('button', { className: 'px chord', type: 'button', role: 'radio', tabIndex: on ? 0 : -1 }, capsEl(capsFor(c)));
         b.setAttribute('aria-checked', String(on));
-        b.setAttribute('aria-label', `Tap ${c.map((x) => (isMac() ? x[0].toUpperCase() + x.slice(1) : PC_MOD[x])).join(' and ')}`);
-        b.onclick = () => { if (!on) { send({ type: 'set_keys', write: c }); quip('Tap, tap.'); } };
+        b.setAttribute('aria-label', t('Tap {keys}', { keys: keyNames(c) }));
+        b.onclick = () => { if (!on) { send({ type: 'set_keys', write: c }); quip(t('Tap, tap.')); } };
         return b;
       }));
       keys.tryLabel();
       $('snap-line').hidden = !canSnap() || !k.snap;
       $('draw-tip').hidden = !canCircle();
-      for (const w of ['summon', 'snap']) if (keys.recording !== w && k[w]) fillCaps($(`${w}-caps`), accelCaps(k[w]));
+      for (const w of ['summon', 'snap']) {
+        if (keys.recording !== w && k[w]) fillCaps($(`${w}-caps`), accelCaps(k[w]));
+        $(`${w}-change`).textContent = keys.recording === w ? t('Cancel') : t('Change');
+      }
       nav();
     },
     // Wayland: one line per command, with a Copy button (drawn again only when the commands change, so focus stays).
     // The command itself shows only if copying fails, so it can be copied by hand.
     bound: '',
     renderBind(b) {
-      const list = [['talk', 'Talk to me'], ['summon', 'Show or hide me'], ['ask', 'Ask me'], ['list', 'Your list'], ['panel', 'My panel']];
+      const list = [['talk', t('Talk to me')], ['summon', t('Show or hide me')], ['ask', t('Ask me')], ['list', t('Your list')], ['panel', t('My panel')]];
       const sig = JSON.stringify(b);
       if (keys.bound === sig) return;
       keys.bound = sig;
       $('bind-list').replaceChildren(...list.filter(([k]) => b[k]).map(([k, title]) => el('div', { className: 'bind-line' },
         el('span', { textContent: title }),
-        el('button', { className: 'link', type: 'button', textContent: 'Copy', ariaLabel: `Copy the command for ${title.toLowerCase()}`, onclick: () => send({ type: 'copy_bind', which: k }) }),
+        el('button', { className: 'link', type: 'button', textContent: t('Copy'), ariaLabel: t('Copy the command for {what}', { what: title.toLowerCase() }), onclick: () => send({ type: 'copy_bind', which: k }) }),
         el('code', { className: 'bind-cmd', id: `bind-${k}`, textContent: b[k], hidden: true }))));
     },
     // Windows and Linux can only try talking once the speech model is downloaded.
     tryLabel() {
       const k = state?.keys, vm = state?.voiceModel; if (!k) return;
       const tl = $('try-label');
-      if (!isMac() && vm && vm.status !== 'ready') tl.replaceChildren(vm.status === 'downloading' ? `Try it once my voice has downloaded (${pctOf(vm)}%).` : 'Download my voice in step 2 to try it.');
+      if (!isMac() && vm && vm.status !== 'ready') tl.replaceChildren(vm.status === 'downloading' ? t('Try it once my voice has downloaded ({pct}%).', { pct: pctOf(vm) }) : t('Download my voice in step 2 to try it.'));
       // Once talking worked, the next try teaches drawing (circle something while holding the keys).
-      else if (canCircle() && keys.heard && !keys.drew) tl.replaceChildren('Now hold ', capsEl(capsFor(k.talk)), ' and circle something as you ask');
+      else if (canCircle() && keys.heard && !keys.drew) tl.replaceChildren(...around(t('Now hold {keys} and circle something as you ask'), capsEl(capsFor(k.talk))));
       // Wayland: a button stands in for the talk shortcut, which may not be bound yet.
-      else if (bind()) tl.replaceChildren('Try it: ', el('button', { className: 'px btn ghost', type: 'button', textContent: voice.listening ? 'Send' : 'Talk', onclick: () => send({ type: 'cli', action: 'talk' }) }), voice.listening ? '' : ' and say hi');
-      else tl.replaceChildren('Try it: hold ', capsEl(capsFor(k.talk)), ' and say hi');
+      else if (bind()) tl.replaceChildren(...around(voice.listening ? t('Try it: {button}') : t('Try it: {button} and say hi'), el('button', { className: 'px btn ghost', type: 'button', textContent: voice.listening ? t('Send') : t('Talk'), onclick: () => send({ type: 'cli', action: 'talk' }) })));
+      else tl.replaceChildren(...around(t('Try it: hold {keys} and say hi'), capsEl(capsFor(k.talk))));
     },
     record(which) {
       if (keys.recording) keys.stop();
       keys.recording = which;
       $('keys-error').hidden = true;
-      $(`${which}-caps`).textContent = 'Press keys…';
+      $(`${which}-caps`).textContent = t('Press keys…');
       $(`${which}-caps`).parentElement.classList.add('recording');
-      $(`${which}-change`).textContent = 'Cancel';
-      poseFn = POSE.wait(); quip('Press your new combo');
+      $(`${which}-change`).textContent = t('Cancel');
+      poseFn = POSE.wait(); quip(t('Press your new combo'));
     },
     stop() {
       const w = keys.recording;
       keys.recording = null;
-      if (w) { $(`${w}-caps`).parentElement.classList.remove('recording'); $(`${w}-change`).textContent = 'Change'; }
+      if (w) { $(`${w}-caps`).parentElement.classList.remove('recording'); $(`${w}-change`).textContent = t('Change'); }
       poseFn = null;
       keys.render();
     },
-    enter() { keys.render(); aim($('chords')); setTimeout(() => at('keys') && quip(state?.voice ? 'Try talking to me!' : 'Your shortcuts'), 700); },
+    enter() { keys.render(); aim($('chords')); setTimeout(() => at('keys') && quip(state?.voice ? t('Try talking to me!') : t('Your shortcuts')), 700); },
     leave() { if (keys.recording) keys.stop(); poseFn = null; voice.listening = false; },
   };
   // Drawing, shown not told: a cursor holding the talk keys circles Jarvis and the loop snaps shut, like the
@@ -893,12 +906,12 @@
     if (e.key === 'Escape') return keys.stop();
     if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
     const mods = [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Command'].filter(Boolean);
-    if (!mods.some((x) => x !== 'Shift')) { showError('keys-error', isMac() ? 'Hold Control, Option or Command too.' : 'Hold Ctrl or Alt too.'); return; }
+    if (!mods.some((x) => x !== 'Shift')) { showError('keys-error', isMac() ? t('Hold Control, Option or Command too.') : t('Hold Ctrl or Alt too.')); return; }
     if (!/^(Key[A-Z]|Digit\d|F\d{1,2}|Space|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Comma|Period|Slash)$/.test(e.code)) return;
     const which = keys.recording;
     keys.stop();
     send({ type: 'set_keys', [which]: [...mods, e.code].join('+') });
-    act('hype'); quip('Got it!');
+    act('hype'); quip(t('Got it!'));
   }, true);
 
   // ---------------------------------------------------------------- step 5: find me
@@ -906,13 +919,13 @@
   // Try me out: this window steps aside and the desktop gets a fixed drawing (sidekick.mjs), one card per capability,
   // ticked off here as each draws. It comes back once the cards are gone: faded a few seconds after the last one,
   // closed with their ×, or cleared with Esc.
-  const DEMO = [
-    ['Search the web', 'Answers, with where they came from.'],
-    ['Graphs', 'Numbers turned into charts.'],
-    ['Timelines', 'Events in order, at a glance.'],
-    ['Science', 'Molecules drawn from their formula.'],
-    ['3D models', 'Little models that turn.'],
-    ['Plans and lists', 'To-dos that keep you on track.'],
+  const DEMO = () => [
+    [t('Search the web'), t('Answers, with where they came from.')],
+    [t('Graphs'), t('Numbers turned into charts.')],
+    [t('Timelines'), t('Events in order, at a glance.')],
+    [t('Science'), t('Molecules drawn from their formula.')],
+    [t('3D models'), t('Little models that turn.')],
+    [t('Plans and lists'), t('To-dos that keep you on track.')],
   ];
   const demo = {
     status: 'idle', // idle → playing → done → idle again once the cards are gone | failed
@@ -920,14 +933,14 @@
     enter() {
       demo.render();
       send({ type: 'ob_showcase_warm' });
-      setTimeout(() => { if (at('demo') && demo.status !== 'playing') { poseFn = POSE.point(1.3, -0.9); quip('Want to see?'); } }, 700);
+      setTimeout(() => { if (at('demo') && demo.status !== 'playing') { poseFn = POSE.point(1.3, -0.9); quip(t('Want to see?')); } }, 700);
     },
     leave() { demo.stop(); poseFn = null; },
     async play() {
       demo.played = true; demo.status = 'playing'; demo.beat = -1;
       $('demo-say').textContent = '';
       poseFn = POSE.wait();
-      quip('Watch your desktop!', 1.2);
+      quip(t('Watch your desktop!'), 1.2);
       demo.render();
       // Started at once: the first card is still being got ready while the bubble shows and this window steps aside.
       send({ type: 'ob_showcase' });
@@ -953,31 +966,31 @@
     on(msg) {
       if (msg.phase === 'beat' && demo.status === 'playing') {
         demo.beat = msg.beat | 0;
-        if (DEMO[demo.beat]) $('demo-say').textContent = `Drawing: ${DEMO[demo.beat][0]}`;
+        if (DEMO()[demo.beat]) $('demo-say').textContent = t('Drawing: {name}', { name: DEMO()[demo.beat][0] });
       } else if (msg.phase === 'done' && demo.status === 'playing') {
-        demo.status = 'done'; demo.beat = DEMO.length;
-        $('demo-say').textContent = 'All drawn.';
+        demo.status = 'done'; demo.beat = DEMO().length;
+        $('demo-say').textContent = t('All drawn.');
       } else if (msg.phase === 'gone' && demo.aside) {
         // Stopped part way (Esc) still counts as seen: what drew stays ticked.
         if (demo.status === 'playing') demo.status = 'idle';
         demo.back(); poseFn = null;
-        if (at('demo')) { act('hype'); quip(demo.status === 'done' ? "That's a taste!" : 'Okay, stopped.'); }
+        if (at('demo')) { act('hype'); quip(demo.status === 'done' ? t("That's a taste!") : t('Okay, stopped.')); }
       } else if (msg.phase === 'failed') {
         demo.status = 'failed'; demo.back(); poseFn = null;
-        if (at('demo')) { act('upset'); quip("Hmm, that didn't draw."); }
+        if (at('demo')) { act('upset'); quip(t("Hmm, that didn't draw.")); }
       } else return;
       demo.render();
     },
     render() {
-      const playing = demo.status === 'playing', shown = demo.status === 'done' ? DEMO.length : Math.max(0, demo.beat);
-      $('demo-lead').textContent = demo.status === 'failed' ? "I couldn't draw just now." : 'Watch me draw on your desktop.';
-      $('demo-rows').replaceChildren(...DEMO.map(([title, desc], i) => {
+      const playing = demo.status === 'playing', shown = demo.status === 'done' ? DEMO().length : Math.max(0, demo.beat);
+      $('demo-lead').textContent = demo.status === 'failed' ? t("I couldn't draw just now.") : t('Watch me draw on your desktop.');
+      $('demo-rows').replaceChildren(...DEMO().map(([title, desc], i) => {
         const done = demo.played && i < shown && !(playing && i === demo.beat), now = playing && i === demo.beat;
-        const side = done ? okMark('Shown') : now ? el('span', { className: 'waiting' }, led('busy'), ' Drawing') : null;
+        const side = done ? okMark(t('Shown')) : now ? el('span', { className: 'waiting' }, led('busy'), ` ${t('Drawing')}`) : null;
         return el('li', { className: `px row${done ? ' granted' : now ? ' focus' : ''}` }, el('div', {}, el('h2', { textContent: title }), el('p', { textContent: desc, title: desc })), side);
       }));
       const btn = $('demo-again');
-      btn.textContent = playing ? 'Drawing…' : demo.status === 'failed' ? 'Try again' : demo.played ? 'Show me again' : 'Try me out';
+      btn.textContent = playing ? t('Drawing…') : demo.status === 'failed' ? t('Try again') : demo.played ? t('Show me again') : t('Try me out');
       btn.disabled = playing;
       btn.className = `px btn ${demo.played && !playing ? 'ghost' : 'primary'}`;
     },
@@ -986,29 +999,33 @@
 
   const find = {
     enter() {
+      find.render();
+      const mac = isMac();
+      poseFn = POSE.point(1.25, mac ? -1.45 : 1.2);
+      setTimeout(() => at('find') && quip(mac ? t('I live up there!') : t('I live down there!')), 750);
+    },
+    render() {
       const k = state?.keys;
       const recap = $('recap');
       recap.replaceChildren();
       const b = bind();
-      if (state?.voice && k) recap.append(el('dt', {}, capsEl(b ? ['Your talk key'] : capsFor(k.talk))), el('dd', { textContent: b ? 'Press to talk to me, again to send' : canCircle() ? 'Hold to talk to me. Circle something to mark it' : 'Hold to talk to me' }));
-      if (k?.write && !b) recap.append(el('dt', {}, capsEl(capsFor(k.write))), el('dd', { textContent: 'Tap, then type to me' }));
-      if (k) recap.append(el('dt', {}, capsEl(b ? ['Your show key'] : accelCaps(k.summon))), el('dd', { textContent: 'Show or hide me' }));
-      if (k?.snap && canSnap()) recap.append(el('dt', {}, capsEl(accelCaps(k.snap))), el('dd', { textContent: 'Ask about an area of the screen' }));
+      if (state?.voice && k) recap.append(el('dt', {}, capsEl(b ? [t('Your talk key')] : capsFor(k.talk))), el('dd', { textContent: b ? t('Press to talk to me, again to send') : canCircle() ? t('Hold to talk to me. Circle something to mark it') : t('Hold to talk to me') }));
+      if (k?.write && !b) recap.append(el('dt', {}, capsEl(capsFor(k.write))), el('dd', { textContent: t('Tap, then type to me') }));
+      if (k) recap.append(el('dt', {}, capsEl(b ? [t('Your show key')] : accelCaps(k.summon))), el('dd', { textContent: t('Show or hide me') }));
+      if (k?.snap && canSnap()) recap.append(el('dt', {}, capsEl(accelCaps(k.snap))), el('dd', { textContent: t('Ask about an area of the screen') }));
       const tray = el('span', { className: 'caps' }); const cap = el('kbd', { className: 'px cap' }); cap.innerHTML = TRAY_SVG; tray.append(cap);
-      recap.append(el('dt', {}, tray), el('dd', { textContent: isMac() ? 'Everything else, in the menu bar' : 'Everything else, in the system tray' }));
+      recap.append(el('dt', {}, tray), el('dd', { textContent: isMac() ? t('Everything else, in the menu bar') : t('Everything else, in the system tray') }));
       // Windows keeps tray icons at the bottom right, and new ones start hidden behind the ^ arrow.
       const mac = isMac();
       const linux = isLinux();
-      $('h-4').textContent = mac ? 'Find me up here' : linux ? 'Find me in the tray' : 'Find me down here';
-      $('find-where').textContent = mac ? 'I live in your menu bar. Click ' : linux ? 'I live in the system tray. Click ' : 'I live in the system tray, at the bottom right of your taskbar. Click ';
+      $('h-4').textContent = mac ? t('Find me up here') : linux ? t('Find me in the tray') : t('Find me down here');
+      $('find-where').textContent = `${mac ? t('I live in your menu bar. Click') : linux ? t('I live in the system tray. Click') : t('I live in the system tray, at the bottom right of your taskbar. Click')} `;
       // Linux: GNOME shows no tray without an extension, and opening Jarvis again works anywhere.
-      $('find-tip').innerHTML = linux ? "No tray on your desktop? On GNOME, add the <b>AppIndicator</b> extension. Or just open Jarvis again from your apps: that opens my panel." : "Don't see me? Click the <b>^</b> arrow next to the clock. To keep me in view, drag my icon onto the taskbar.";
+      $('find-tip').innerHTML = linux ? t('No tray on your desktop? On GNOME, add the <b>AppIndicator</b> extension. Or just open Jarvis again from your apps: that opens my panel.') : t("Don't see me? Click the <b>^</b> arrow next to the clock. To keep me in view, drag my icon onto the taskbar.");
       $('find-tip').hidden = mac;
       // Windows: straight to the Taskbar settings, where Jarvis is switched on under Other system tray icons.
       $('find-show').hidden = mac || linux;
       $('find-bar').classList.toggle('taskbar', !mac);
-      poseFn = POSE.point(1.25, mac ? -1.45 : 1.2);
-      setTimeout(() => at('find') && quip(mac ? 'I live up there!' : 'I live down there!'), 750);
     },
     leave() { poseFn = null; },
   };
@@ -1098,11 +1115,11 @@
     over: () => ['done', 'skipped', 'no_model', 'failed'].includes(chat.status),
     nav() {
       const over = chat.over();
-      $('next').textContent = over ? (cur === STEPS.length - 1 ? 'Done' : 'Continue') : 'Send';
+      $('next').textContent = over ? (cur === STEPS.length - 1 ? t('Done') : t('Continue')) : t('Send');
       $('next').disabled = !over && (chat.status !== 'asking' || !$('chat-input').value.trim());
       $('back').disabled = cur === 0 || !over;
       $('skip').hidden = over;
-      $('skip').textContent = 'Skip these questions';
+      $('skip').textContent = t('Skip these questions');
     },
     next() { if (chat.over()) return false; chat.send(); return true; },
     skip() {
@@ -1139,12 +1156,12 @@
       } else if (msg.kind === 'chat_turn') {
         Object.assign(chat, { status: 'asking', n: msg.n, total: msg.total, lead: msg.lead, question: msg.question, hint: msg.hint });
         // The sidecar's split is the final word; it matches what's streamed, so this only finishes it off.
-        reveal.to('chat-lead', msg.lead || ''); reveal.to('chat-q', msg.question || 'Tell me more?'); reveal.to('chat-hint', msg.hint || '');
+        reveal.to('chat-lead', msg.lead || ''); reveal.to('chat-q', msg.question || t('Tell me more?')); reveal.to('chat-hint', msg.hint || '');
         $('chat-say').textContent = [msg.lead, msg.question].filter(Boolean).join(' ');
         if (at('chat')) setTimeout(() => $('chat-input').focus({ preventScroll: true }), 50);
       } else if (msg.kind === 'chat_done') {
         Object.assign(chat, { status: msg.skipped ? 'skipped' : 'done', done: msg.text ?? '', facts: msg.facts ?? [] });
-        if (!msg.skipped) { reveal.to('chat-lead', chat.done); reveal.to('chat-hint', ''); reveal.dim('chat-q'); reveal.to('chat-q', 'Nice to meet you'); $('chat-say').textContent = `Nice to meet you. ${chat.done}`; }
+        if (!msg.skipped) { reveal.to('chat-lead', chat.done); reveal.to('chat-hint', ''); reveal.dim('chat-q'); reveal.to('chat-q', t('Nice to meet you')); $('chat-say').textContent = t('Nice to meet you. {text}', { text: chat.done }); }
         if (at('chat') && !msg.skipped) act('hype');
       } else if (msg.kind === 'chat_facts') chat.facts = msg.facts ?? [];
       chat.render();
@@ -1160,6 +1177,14 @@
       $('chat-hint').hidden = chat.over();
       $('chat-hint').classList.toggle('empty', !reveal.shown('chat-hint'));
     },
+    // A new interface language: the fixed lines and headings this guide wrote itself are written again; what the AI
+    // said stays as it said it.
+    relang() {
+      chat.fixed = '';
+      if (chat.status === 'done' && reveal.done()) reveal.now('chat-q', t('Nice to meet you'));
+      else if (chat.opening && $('chat-q').textContent === chat.opening) reveal.now('chat-q', (chat.opening = t('Getting to know you')));
+      chat.render();
+    },
     // What's streamed so far, sorted into its slots.
     stream(final) {
       const t = splitStream(chat.text, final);
@@ -1170,7 +1195,7 @@
     },
     render() {
       const st = chat.status, asking = st === 'asking', thinking = st === 'thinking';
-      $('chat-count').textContent = chat.over() ? '' : `Question ${Math.min(chat.total, chat.n + 1)} of ${chat.total}`;
+      $('chat-count').textContent = chat.over() ? '' : t('Question {n} of {total}', { n: Math.min(chat.total, chat.n + 1), total: chat.total });
       // On its own (from the menu), the LED bar counts the questions instead of the setup steps.
       if (MODE === 'chat') {
         const done = chat.over() ? chat.total : chat.n;
@@ -1179,20 +1204,20 @@
       }
       // Fixed lines (not something it's saying) show at once; a turn's words reveal as they stream (above).
       const FIXED = {
-        skipped: ['Maybe later', 'No problem. Get to Know Me is in the Jarvis panel any time.'],
-        no_model: ['I need a brain first', 'Connect an AI account in the Jarvis panel, then try Get to Know Me again.'],
-        failed: ["That didn't work", "I couldn't reach the AI. Try Get to Know Me from the Jarvis panel in a moment."],
+        skipped: [t('Maybe later'), t('No problem. Get to Know Me is in the Jarvis panel any time.')],
+        no_model: [t('I need a brain first'), t('Connect an AI account in the Jarvis panel, then try Get to Know Me again.')],
+        failed: [t("That didn't work"), t("I couldn't reach the AI. Try Get to Know Me from the Jarvis panel in a moment.")],
       };
       if (FIXED[st] && chat.fixed !== st) { chat.fixed = st; reveal.now('chat-q', FIXED[st][0]); reveal.now('chat-lead', FIXED[st][1]); reveal.now('chat-hint', ''); }
-      else if (thinking && !chat.n && !reveal.shown('chat-q')) reveal.now('chat-q', 'Getting to know you');
+      else if (thinking && !chat.n && !reveal.shown('chat-q')) reveal.now('chat-q', (chat.opening = t('Getting to know you')));
       $('chat-form').hidden = chat.over();
       $('chat-input').disabled = !asking;
       chat.slots();
       if (at('chat') && !$('chat-talk').classList.contains('on')) poseFn = thinking ? POSE.think() : asking ? POSE.wait() : null;
       $('chat-facts').hidden = st !== 'done' || !chat.facts.length;
       $('chat-facts-list').replaceChildren(...chat.facts.map((f) => {
-        const b = el('button', { className: 'link', type: 'button', textContent: 'Remove' });
-        b.setAttribute('aria-label', `Forget: ${f.text}`);
+        const b = el('button', { className: 'link', type: 'button', textContent: t('Remove') });
+        b.setAttribute('aria-label', t('Forget: {text}', { text: f.text }));
         b.onclick = () => { send({ type: 'chat_forget', id: f.id }); chat.facts = chat.facts.filter((x) => x.id !== f.id); chat.render(); };
         return el('li', { className: 'px row fact-row' }, el('span', { className: 'fact', textContent: f.text, title: f.text }), b);
       }));
@@ -1208,21 +1233,21 @@
       const input = $('chat-input'), talk = $('chat-talk');
       if (chat.status !== 'asking') return;
       if (msg.type === 'state' && msg.state === 'listening') {
-        chat.heard = false; chat.before = input.value; input.value = ''; input.placeholder = 'Listening…';
+        chat.heard = false; chat.before = input.value; input.value = ''; input.placeholder = t('Listening…');
         talk.classList.add('on'); poseFn = POSE.listen(); sfx('listen'); Jarvis.voiceOut?.stop();
       } else if (msg.type === 'level') voice.target = clamp(msg.v, 0, 1);
       else if (msg.type === 'partial') input.value = msg.text;
       else if (msg.type === 'final') {
-        chat.heard = true; talk.classList.remove('on'); input.placeholder = 'Type your answer…';
+        chat.heard = true; talk.classList.remove('on'); input.placeholder = t('Type your answer…');
         sfx('heard'); chat.send(String(msg.text ?? '').trim());
       } else if (msg.type === 'state' && msg.state === 'idle') {
-        talk.classList.remove('on'); input.placeholder = 'Type your answer…';
+        talk.classList.remove('on'); input.placeholder = t('Type your answer…');
         if (!chat.heard && !input.value) input.value = chat.before;
         if (chat.status === 'asking') poseFn = POSE.wait();
       } else if (msg.type === 'error') {
-        talk.classList.remove('on'); input.placeholder = 'Type your answer…'; input.value = chat.before;
+        talk.classList.remove('on'); input.placeholder = t('Type your answer…'); input.value = chat.before;
         poseFn = POSE.wait();
-        quip(msg.code === 'permission' ? 'I can’t hear you yet' : 'Didn’t catch that');
+        quip(msg.code === 'permission' ? t('I can’t hear you yet') : t('Didn’t catch that'));
       }
       nav();
     },
@@ -1234,7 +1259,7 @@
   // A folder of their notes the chat works from (secondbrain.mjs). Create one on the Desktop is the default: the
   // sidecar makes ~/Desktop/<First> OS, or fills in what's missing when it's already there. Continue saves the
   // pick (ob_brain) and moves on once the sidecar says it's done; a folder it refuses shows why and stays.
-  const BRAIN_CHOICES = [['desktop', 'Create one on the Desktop'], ['existing', 'Use an existing folder'], ['skip', 'Skip for now']];
+  const BRAIN_CHOICES = () => [['desktop', t('Create one on the Desktop')], ['existing', t('Use an existing folder')], ['skip', t('Skip for now')]];
   const brain = {
     choice: null, folder: '', saving: false,
     enter() {
@@ -1243,15 +1268,15 @@
       if (brain.choice == null) { brain.choice = saved ? 'existing' : 'desktop'; brain.folder = saved || ''; }
       brain.render();
       aim($('brain-choices'));
-      setTimeout(() => at('secondbrain') && quip('Where should I keep notes?', 3), 650);
+      setTimeout(() => at('secondbrain') && quip(t('Where should I keep notes?'), 3), 650);
     },
     ready: () => !brain.saving && (brain.choice !== 'existing' || !!brain.folder),
     sub(id) {
-      if (id === 'desktop') return state?.brain?.desktop ? state.brain.desktop.replace(/^\/(Users|home)\/[^/]+/, '~') : 'A new folder on your Desktop';
-      return id === 'existing' ? 'An Obsidian vault or notes folder' : 'Set one up later in the Jarvis panel';
+      if (id === 'desktop') return state?.brain?.desktop ? state.brain.desktop.replace(/^\/(Users|home)\/[^/]+/, '~') : t('A new folder on your Desktop');
+      return id === 'existing' ? t('An Obsidian vault or notes folder') : t('Set one up later in the Jarvis panel');
     },
     render() {
-      $('brain-choices').replaceChildren(...BRAIN_CHOICES.map(([id, name]) => {
+      $('brain-choices').replaceChildren(...BRAIN_CHOICES().map(([id, name]) => {
         const checked = brain.choice === id;
         const b = el('button', { className: 'px prov', type: 'button', tabIndex: checked ? 0 : -1, disabled: brain.saving },
           el('span', { textContent: name }), led(checked ? 'on' : ''), el('small', { textContent: brain.sub(id) }));
@@ -1261,7 +1286,7 @@
         return b;
       }));
       $('brain-pick').hidden = brain.choice !== 'existing';
-      $('brain-folder').textContent = brain.folder || 'None chosen yet';
+      $('brain-folder').textContent = brain.folder || t('None chosen yet');
       $('brain-folder').title = brain.folder;
       $('brain-choose').disabled = brain.saving;
       nav();
@@ -1273,7 +1298,7 @@
       $('brain-choices').querySelector('[aria-checked="true"]')?.focus();
     },
     async choose() {
-      const dir = await invoke('pick_folder', { title: 'Choose your second brain folder', start: brain.folder || null }).catch(() => null);
+      const dir = await invoke('pick_folder', { title: t('Choose your second brain folder'), start: brain.folder || null }).catch(() => null);
       if (!dir) return;
       brain.folder = dir; $('brain-error').hidden = true;
       brain.render();
@@ -1288,8 +1313,8 @@
     on(msg) {
       if (!brain.saving) return;
       brain.saving = false;
-      if (!msg.ok) { showError('brain-error', msg.error || "That folder didn't work. Try another."); quip('Hmm, not that one.'); brain.render(); return; }
-      if (msg.choice === 'desktop') quip('Made it!');
+      if (!msg.ok) { showError('brain-error', msg.error || t("That folder didn't work. Try another.")); quip(t('Hmm, not that one.')); brain.render(); return; }
+      if (msg.choice === 'desktop') quip(t('Made it!'));
       brain.render();
       if (at('secondbrain')) forward();
     },
@@ -1298,15 +1323,18 @@
   $('brain-choices').addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault();
-    const i = BRAIN_CHOICES.findIndex(([id]) => id === brain.choice), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : BRAIN_CHOICES.length - 1;
-    brain.pick(BRAIN_CHOICES[(i + d) % BRAIN_CHOICES.length][0]);
+    const choices = BRAIN_CHOICES();
+    const i = choices.findIndex(([id]) => id === brain.choice), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : choices.length - 1;
+    brain.pick(choices[(i + d) % choices.length][0]);
   });
 
   // ---------------------------------------------------------------- flow
   // ---------------------------------------------------------------- step 0: look and size
   // Picked here, previewed on the guide right away, saved by the app (Settings has the same choices).
-  const LOOKS = [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X'], ['max', 'Max'], ['luna', 'Luna'], ['victor', 'Victor'], ['elena', 'Elena'], ['leo', 'Leo'], ['ada', 'Ada'], ['marco', 'Marco'], ['nova', 'Nova'], ['bruno', 'Bruno'], ['aria', 'Aria']], SIZES = [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']];
-  const LOOK_QUIPS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: 'Alright, let\'s do this.', rita: 'Shall we get to work?', max: 'Hey! Ready when you are.', luna: 'Hi there! What are we up to?', victor: "Good. Let's get down to business.", elena: "Right. What's on the agenda?", leo: 'Fascinating. What shall we look into?', ada: "Hypothesis: we'll get a lot done.", marco: 'Adventure awaits. Where to?', nova: "Let's go explore!", bruno: "Chef's ready. What's cooking?", aria: 'Welcome aboard! How can I help?' }, SIZE_QUIPS = { default: 'Full size!', small: 'Fun size!', cursor: 'Tiny pointer me!' };
+  const LOOKS = [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X'], ['max', 'Max'], ['luna', 'Luna'], ['victor', 'Victor'], ['elena', 'Elena'], ['leo', 'Leo'], ['ada', 'Ada'], ['marco', 'Marco'], ['nova', 'Nova'], ['bruno', 'Bruno'], ['aria', 'Aria']];
+  const SIZES = () => [['default', t('Default')], ['small', t('Small')], ['cursor', t('Cursor')]];
+  const LOOK_QUIPS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: 'Alright, let\'s do this.', rita: 'Shall we get to work?', max: 'Hey! Ready when you are.', luna: 'Hi there! What are we up to?', victor: "Good. Let's get down to business.", elena: "Right. What's on the agenda?", leo: 'Fascinating. What shall we look into?', ada: "Hypothesis: we'll get a lot done.", marco: 'Adventure awaits. Where to?', nova: "Let's go explore!", bruno: "Chef's ready. What's cooking?", aria: 'Welcome aboard! How can I help?' };
+  const SIZE_QUIPS = () => ({ default: t('Full size!'), small: t('Fun size!'), cursor: t('Tiny pointer me!') });
   const look = {
     radios(id, list, value, pickIt) {
       $(id).replaceChildren(...list.map(([v, label]) => {
@@ -1318,26 +1346,26 @@
       }));
     },
     render() {
-      $('h-0').textContent = `Hi, I'm ${(LOOKS.find(([v]) => v === (state?.look ?? 'jarvis')) ?? LOOKS[0])[1]}.`;
+      $('h-0').textContent = t("Hi, I'm {name}.", { name: (LOOKS.find(([v]) => v === (state?.look ?? 'jarvis')) ?? LOOKS[0])[1] });
       look.radios('looks', LOOKS, state?.look ?? 'jarvis', (v) => { state.look = v; sidekick.setLook?.(v); send({ type: 'ob_look', look: v }); quip(LOOK_QUIPS[v]); look.render(); });
-      look.radios('sizes', SIZES, state?.size ?? 'default', (v) => { state.size = v; sidekick.setForm?.(v); send({ type: 'ob_size', size: v }); quip(SIZE_QUIPS[v]); look.render(); });
+      look.radios('sizes', SIZES(), state?.size ?? 'default', (v) => { state.size = v; sidekick.setForm?.(v); send({ type: 'ob_size', size: v }); quip(SIZE_QUIPS()[v]); look.render(); });
     },
   };
 
   const ALL = [
-    { name: 'welcome', enter: 'drop', next: "Let's go", onEnter: () => { look.render(); setTimeout(() => { if (at('welcome')) { act('wave'); quip('Hi there!'); } }, 650); } },
+    { name: 'welcome', label: () => t('Welcome'), enter: 'drop', next: () => t("Let's go"), onEnter: () => { look.render(); setTimeout(() => { if (at('welcome')) { act('wave'); quip(t('Hi there!')); } }, 650); } },
     // Windows: the voice download is optional, so it can be skipped.
-    { name: 'perms', enter: 'materialize', next: 'Continue', onEnter: perms.enter, onLeave: perms.leave, ready: () => perms.done(), get skip() { return !isMac(); } },
+    { name: 'perms', label: () => t('Permissions'), enter: 'materialize', next: () => t('Continue'), onEnter: perms.enter, onLeave: perms.leave, ready: () => perms.done(), get skip() { return !isMac(); } },
     // Why the model matters (Jarvis isn't a chatbot): read before picking one.
-    { name: 'brain', enter: 'drop', next: 'Got it', onEnter: () => setTimeout(() => { if (at('brain')) quip('I need a good brain!'); }, 650) },
-    { name: 'ai', enter: 'crt', next: 'Continue', onEnter: ai.enter, onLeave: ai.leave, ready: () => ai.ready(), skip: true },
-    { name: 'voice', enter: 'materialize', next: 'Continue', onEnter: replies.enter, onLeave: replies.leave, ready: () => replies.ready(), skip: true },
-    { name: 'demo', enter: 'crt', next: 'Continue', onEnter: demo.enter, onLeave: demo.leave },
-    { name: 'keys', enter: 'materialize', next: 'Continue', onEnter: keys.enter, onLeave: keys.leave },
-    { name: 'chat', enter: 'crt', next: 'Send', onEnter: () => chat.enter(), onLeave: () => chat.leave(), nav: () => chat.nav(), onNext: () => chat.next(), onSkip: () => chat.skip() },
+    { name: 'brain', label: () => t('Not a chatbot'), enter: 'drop', next: () => t('Got it'), onEnter: () => setTimeout(() => { if (at('brain')) quip(t('I need a good brain!')); }, 650) },
+    { name: 'ai', label: () => t('Connect AI'), enter: 'crt', next: () => t('Continue'), onEnter: ai.enter, onLeave: ai.leave, ready: () => ai.ready(), skip: true },
+    { name: 'voice', label: () => t('Replies'), enter: 'materialize', next: () => t('Continue'), onEnter: replies.enter, onLeave: replies.leave, ready: () => replies.ready(), skip: true },
+    { name: 'demo', label: () => t('What I can do'), enter: 'crt', next: () => t('Continue'), onEnter: demo.enter, onLeave: demo.leave },
+    { name: 'keys', label: () => t('Shortcuts'), enter: 'materialize', next: () => t('Continue'), onEnter: keys.enter, onLeave: keys.leave },
+    { name: 'chat', label: () => t('About you'), enter: 'crt', next: () => t('Send'), onEnter: () => chat.enter(), onLeave: () => chat.leave(), nav: () => chat.nav(), onNext: () => chat.next(), onSkip: () => chat.skip() },
     // Before Find me, so a straight run through makes the default one on the Desktop.
-    { name: 'secondbrain', enter: 'materialize', next: 'Continue', onEnter: brain.enter, ready: () => brain.ready(), onNext: () => brain.next() },
-    { name: 'find', enter: 'drop', next: 'Done', onEnter: find.enter, onLeave: find.leave },
+    { name: 'secondbrain', label: () => t('Second brain'), enter: 'materialize', next: () => t('Continue'), onEnter: brain.enter, ready: () => brain.ready(), onNext: () => brain.next() },
+    { name: 'find', label: () => t('Find me'), enter: 'drop', next: () => t('Done'), onEnter: find.enter, onLeave: find.leave },
   ];
   // ?mode=chat: only the get-to-know-you chat (from the menu's Get to Know Me…).
   const STEPS = MODE === 'chat' ? ALL.filter((s) => s.name === 'chat') : ALL;
@@ -1351,12 +1379,12 @@
   function nav() {
     const s = STEPS[cur]; if (!s) return;
     const ready = !s.ready || s.ready();
-    $('next').textContent = s.next;
+    $('next').textContent = s.next();
     $('next').disabled = !ready && !escape;
     $('back').disabled = cur === 0;
     $('back').hidden = STEPS.length === 1;
     $('skip').hidden = !(s.skip && !ready) && !(escape && !ready);
-    $('skip').textContent = s.skip ? 'Skip for now' : 'Continue anyway';
+    $('skip').textContent = s.skip ? t('Skip for now') : t('Continue anyway');
     s.nav?.();
   }
   function go(i) {
@@ -1368,9 +1396,8 @@
       li.className = j < i ? 'done' : '';
       if (j === i) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
     });
-    // Screen readers only: sighted users read the LED bar.
-    $('step-name').textContent = `Step ${i + 1} of ${STEPS.length}: ${sections[i].dataset.name}`;
     cur = i;
+    stepName();
     send({ type: 'ob_step', step: i });
     enter(STEPS[i].enter);
     STEPS[i].onEnter?.();
@@ -1379,6 +1406,8 @@
     const h = sections[i].querySelector('h1');
     h.tabIndex = -1; h.focus({ preventScroll: true });
   }
+  // The step's name, read out by screen readers only: sighted users read the LED bar.
+  function stepName() { $('step-name').textContent = t('Step {n} of {total}: {name}', { n: cur + 1, total: STEPS.length, name: STEPS[cur].label() }); }
   async function finish() {
     $('next').disabled = true;
     STEPS[cur]?.onLeave?.();
@@ -1387,9 +1416,9 @@
     send({ type: 'ob_done' });
     const canTalk = state?.voice && state.keys && (isMac() || state.voiceModel?.status === 'ready');
     const talk = canTalk ? capsFor(state.keys.talk).join(isMac() ? '' : '+') : null;
-    const where = isMac() ? 'click my icon up here' : isLinux() ? "open my tray icon's menu" : 'click my icon down here';
-    const how = bind() ? 'Press your talk shortcut to talk' : `Hold ${talk} to talk`;
-    invoke('onboarding_finish', { text: talk ? `Here I am! ${how}, or ${where} anytime.` : `Here I am! ${where[0].toUpperCase()}${where.slice(1)} anytime.` });
+    const where = isMac() ? t('click my icon up here') : isLinux() ? t("open my tray icon's menu") : t('click my icon down here');
+    const how = bind() ? t('Press your talk shortcut to talk') : t('Hold {keys} to talk', { keys: talk });
+    invoke('onboarding_finish', { text: talk ? t('Here I am! {how}, or {where} anytime.', { how, where }) : t('Here I am! {where} anytime.', { where: `${where[0].toUpperCase()}${where.slice(1)}` }) });
   }
   const forward = () => (cur === STEPS.length - 1 ? finish() : go(cur + 1));
   $('next').addEventListener('click', () => { if (!STEPS[cur]?.onNext?.()) forward(); });
@@ -1399,16 +1428,17 @@
   // ---------------------------------------------------------------- messages from the app
   window.__onboard = (msg) => {
     switch (msg.kind) {
+      case 'lang': Jarvis.setLang?.(msg); Jarvis.translateDom?.(); window.__guideLang?.(); return; // the interface language (i18n.js); __guideLang redraws the step on screen
       case 'copied': {
         if (msg.which === 'problem') {
           const b = copyLink; copyLink = null;
-          if (b?.isConnected) { b.textContent = msg.ok ? 'Copied' : "Couldn't copy"; setTimeout(() => { b.textContent = 'Copy details'; }, 2400); }
-          quip(msg.ok ? 'Copied! Paste it in your report' : "Couldn't copy that");
+          if (b?.isConnected) { b.textContent = msg.ok ? t('Copied') : t("Couldn't copy"); setTimeout(() => { b.textContent = t('Copy details'); }, 2400); }
+          quip(msg.ok ? t('Copied! Paste it in your report') : t("Couldn't copy that"));
           break;
         }
         const cmd = !msg.ok && document.getElementById(`bind-${msg.which}`);
         if (cmd) cmd.hidden = false;
-        quip(msg.ok ? 'Copied!' : "Couldn't copy. Select it instead?");
+        quip(msg.ok ? t('Copied!') : t("Couldn't copy. Select it instead?"));
         break;
       }
       case 'state': {
@@ -1427,17 +1457,17 @@
       case 'fish': replies.onFish(msg); break;
       case 'ask':
         askId = msg.id;
-        $('code-label').textContent = msg.prompt || 'Paste the code from your browser';
+        $('code-label').textContent = msg.prompt || t('Paste the code from your browser');
         $('code-input').type = msg.mask ? 'password' : 'text';
         $('code-input').placeholder = msg.placeholder || '';
         $('code-form').hidden = false; $('code-input').focus();
-        quip('Paste the code here');
+        quip(t('Paste the code here'));
         break;
       case 'cancel_ask': if (askId === msg.id) { askId = null; $('code-form').hidden = true; } break;
       case 'files': perms.applyFiles(msg.status); if (at('perms')) perms.render(); break;
       case 'keys':
         if (state) state.keys = msg.keys;
-        if (msg.error) { showError('keys-error', msg.error, msg.copy); quip('Hmm, taken.'); }
+        if (msg.error) { showError('keys-error', msg.error, msg.copy); quip(t('Hmm, taken.')); }
         else $('keys-error').hidden = true;
         keys.render();
         break;
@@ -1454,6 +1484,21 @@
         if (at('keys')) keys.tryLabel();
         break;
     }
+  };
+  // A new interface language (case 'lang' above): the step on screen is drawn again in it, staying where it is.
+  const REDRAW = {
+    welcome: () => look.render(), perms: () => perms.render(), ai: () => ai.render(), voice: () => replies.render(), demo: () => demo.render(),
+    keys: () => { keys.bound = ''; keys.render(); }, chat: () => chat.relang(), secondbrain: () => brain.render(), find: () => find.render(),
+  };
+  // Steps drawn earlier keep a "drawn already" mark; cleared here so they draw in the new language when shown again.
+  window.__guideLang = () => {
+    keys.bound = '';
+    chat.fixed = '';
+    const s = STEPS[cur];
+    if (!state || !s) return;
+    REDRAW[s.name]?.();
+    stepName();
+    nav();
   };
   // Move the window from the top strip; double-click does nothing (no zoom for a fixed-size guide).
   $('drag').addEventListener('mousedown', (e) => { if (e.button === 0 && e.detail === 1) invoke('drag_window').catch(() => {}); });

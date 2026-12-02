@@ -23,7 +23,7 @@ for (const f of ['../sidekick.mjs', '../../src-tauri/src/main.rs', '../../../jar
   assert.ok(!/openPanel\('about'\)|tab: 'about'|"about"\)|page=about/.test(t), `${f} opens no About page`);
 }
 // Its help links moved to General, and the manual says so.
-assert.match(js, /group\('Help', null, null,[^]*Save diagnostics/);
+assert.match(js, /group\(t\('Help'\), null, null,[^]*Save diagnostics/); // through t(): the interface language (i18n.mjs)
 const { aboutJarvis } = await import('../about.mjs');
 const man = aboutJarvis({ name: 'R', looks: ['A', 'B'], mac: true, linux: false, snap: true, pointer: true, voice: true, hotkeys: true, wake: true });
 assert.ok(!/and About \(|in About/.test(man), 'the manual has no About page');

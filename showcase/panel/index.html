@@ -19,7 +19,7 @@
       <!-- Updates, on every page: Check for updates, then Update to x (it installs and restarts), then Done. -->
       <button class="px btn ghost mini" type="button" id="head-update" hidden></button>
       <!-- Quit, at the end of the row: the first press turns it into Confirm for a few seconds. -->
-      <button class="link danger arm head-quit" type="button" id="head-quit" aria-pressed="false" aria-label="Quit Jarvis"><span class="no" aria-hidden="true">Quit</span><span class="yes" aria-hidden="true">Confirm</span></button>
+      <button class="link danger arm head-quit" type="button" id="head-quit" aria-pressed="false" aria-label="Quit Jarvis" data-t-aria-label><span class="no" aria-hidden="true" data-t>Quit</span><span class="yes" aria-hidden="true" data-t>Confirm</span></button>
     </div>
     <p class="by" id="by"></p>
     <!-- What it's doing and the model, for screen readers; on screen the LED shows it. -->
@@ -30,7 +30,7 @@
 
 <div class="split">
   <!-- One page per concern: what's going on, what it remembers, then a page for each group of settings. -->
-  <nav class="side" aria-label="Panel">
+  <nav class="side" aria-label="Panel" data-t-aria-label>
     <ul class="nav">
       <li><button class="px navi" type="button" id="nav-home" data-page="home" aria-controls="pane-home" aria-current="page">Home<span class="dot" aria-hidden="true"></span></button></li>
       <li><button class="px navi" type="button" id="nav-memory" data-page="memory" aria-controls="pane-memory">Memory<span class="dot" aria-hidden="true"></span></button></li>
@@ -65,6 +65,7 @@
 
 </div>
 <script src="../jarvis/core.js"></script>
+<script src="../jarvis/i18n.js"></script>
 <script src="../jarvis/jarvis.js"></script>
 <script src="../jarvis/people.js"></script>
 <script src="../jarvis/robots.js"></script>

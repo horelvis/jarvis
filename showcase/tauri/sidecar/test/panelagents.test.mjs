@@ -84,10 +84,14 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const html = fs.readFileSync(new URL('index.html', ROOT), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');
 const w = parseHTML(html);
 const noop = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : noop), apply: () => noop, construct: () => noop });
+// Jarvis.t as the page helper (jarvis/i18n.js) has it, in English: the text with its {placeholders} filled. The rest of
+// Jarvis is a no-op.
+const enT = (s, v) => (v ? String(s).replace(/\{(\w+)\}/g, (m, k) => (v[k] !== undefined ? String(v[k]) : m)) : String(s));
+const jarvis = new Proxy(noop, { get: (o, k) => (k === 't' ? enT : noop) });
 const sent = [];
 const capture = (...a) => { const s = a.map(String).join(' '); const m = s.match(/^\[preview\] would send (.*)$/); if (m) sent.push(JSON.parse(m[1])); };
 const page = {
-  matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, Jarvis: noop,
+  matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, Jarvis: jarvis,
   requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams,
   location: { search: '?tab=abilities&atab=agents' }, navigator: { platform: 'MacIntel', userAgent: 'Macintosh' },
   console: { log: capture, info() {}, warn() {}, error() {}, debug() {} },
