@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
-import { langMessage, translator } from '../i18n.mjs';
+import { CATALOGS, langMessage, translator } from '../i18n.mjs';
 
 const ROOT = new URL('../../../onboarding/', import.meta.url);
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -282,6 +282,40 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
     await tick(5);
     assert.equal(look(g, sec), en, `${sec}: and back to the same English`);
     if (sec === 'step-perms') g.click('back'); // stops its permission polling
+  }
+  // A step drawn before the change and shown again after it is in the new language too: its render caches (the
+  // Wayland key commands, the chat's fixed lines) don't keep the old words. Drawn in English, Back to the step
+  // before, the language changes there, then forward again.
+  const forward = async (g) => { g.click(g.$('next').disabled ? 'skip' : 'next'); await tick(5); };
+  {
+    const g = openGuide();
+    await tick();
+    g.reply(state({ step: 6, bind: { talk: 'jarvis --talk', summon: 'jarvis --summon' } }));
+    await tick(5);
+    assert.match(g.$('bind-list').textContent, /Talk to me/, 'the Wayland commands drawn in English first');
+    g.click('back');
+    await tick(5);
+    g.reply(langMessage('es'));
+    await tick(5);
+    await forward(g);
+    assert.deepEqual(g.visible(), ['step-keys']);
+    assert.match(g.$('bind-list').textContent, new RegExp(CATALOGS.es['Talk to me']), 'Wayland commands drawn again in Spanish');
+  }
+  {
+    const g = openGuide();
+    await tick();
+    g.reply(state({ step: 7 }));
+    await tick(5);
+    g.reply({ kind: 'chat_state', status: 'no_model' });
+    await tick(5);
+    assert.equal(g.$('chat-q').textContent, 'I need a brain first', 'the fixed chat line drawn in English first');
+    g.click('back');
+    await tick(5);
+    g.reply(langMessage('es'));
+    await tick(5);
+    await forward(g);
+    assert.deepEqual(g.visible(), ['step-chat']);
+    assert.equal(g.$('chat-q').textContent, CATALOGS.es['I need a brain first'], 'fixed chat line drawn again in Spanish');
   }
   // A few in detail: the step's own text, the buttons and the page's static text.
   const g = openGuide();

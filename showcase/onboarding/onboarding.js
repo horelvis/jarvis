@@ -12,7 +12,9 @@
   const send = (msg) => invoke('sidecar_send', { msg }).catch(() => {});
   const sfx = (name, arg) => Jarvis.sfx?.play(name, arg);
   // The interface language (jarvis/i18n.js): t('Continue') is its translation, or the English itself.
-  const t = (text, vars) => (window.Jarvis && Jarvis.t ? Jarvis.t(text, vars) : String(text));
+  // Without it, the English with its {name} placeholders filled.
+  const t = (text, vars) => (window.Jarvis && Jarvis.t ? Jarvis.t(text, vars)
+    : String(text).replace(/\{(\w+)\}/g, (m, k) => (vars && vars[k] !== undefined ? String(vars[k]) : m)));
   // A translated line with one element in it: t('Try it: hold {keys} and say hi') around the keycaps.
   const around = (line, node) => { const [a, b = ''] = line.split(/\{\w+\}/); return [a, node, b]; };
 
@@ -1488,7 +1490,10 @@
     welcome: () => look.render(), perms: () => perms.render(), ai: () => ai.render(), voice: () => replies.render(), demo: () => demo.render(),
     keys: () => { keys.bound = ''; keys.render(); }, chat: () => chat.relang(), secondbrain: () => brain.render(), find: () => find.render(),
   };
+  // Steps drawn earlier keep a "drawn already" mark; cleared here so they draw in the new language when shown again.
   window.__guideLang = () => {
+    keys.bound = '';
+    chat.fixed = '';
     const s = STEPS[cur];
     if (!state || !s) return;
     REDRAW[s.name]?.();
