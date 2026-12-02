@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { parseHTML } from 'linkedom';
+import { langMessage, translator } from '../i18n.mjs';
 
 const ROOT = new URL('../../../onboarding/', import.meta.url);
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -16,10 +17,13 @@ function openGuide({ pick = null, brainAuto = true } = {}) {
   const w = parseHTML(html);
   // Jarvis (the Sidekick's drawing kit) and the canvas: anything they're asked for is a harmless no-op.
   const noop = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'then' ? undefined : noop), apply: () => noop, construct: () => noop });
+  // The interface language is real (jarvis/i18n.js adds Jarvis.t, translateDom and setLang); the rest of Jarvis is a no-op.
+  const kit = {};
+  const Jarvis = new Proxy(kit, { get: (o, k) => (Object.hasOwn(o, k) ? o[k] : noop) });
   const sent = [], calls = [], logs = [];
   const capture = (...a) => logs.push(a.map(String).join(' '));
   const globals = {
-    matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, Jarvis: noop,
+    matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, Jarvis,
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams,
     location: { search: '' }, navigator: { platform: 'MacIntel', userAgent: 'Macintosh' },
     console: { log: capture, info: capture, warn: capture, error: capture, debug: capture },
@@ -45,7 +49,9 @@ function openGuide({ pick = null, brainAuto = true } = {}) {
     get() { return (this.querySelector('option[selected]') ?? this.querySelector('option'))?.getAttribute('value') ?? ''; },
     set(v) { for (const o of this.querySelectorAll('option')) o.toggleAttribute('selected', o.getAttribute('value') === String(v)); } });
   w.window.HTMLElement.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, width: 10, height: 10, right: 10, bottom: 10 });
-  vm.runInContext(fs.readFileSync(new URL('onboarding.js', ROOT), 'utf8'), vm.createContext(page));
+  const ctx = vm.createContext(page);
+  vm.runInContext(fs.readFileSync(new URL('../jarvis/i18n.js', ROOT), 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(new URL('onboarding.js', ROOT), 'utf8'), ctx);
   const $ = (id) => w.document.getElementById(id);
   return {
     sent, calls, logs, $, doc: w.document,
@@ -252,5 +258,44 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
   assert.match(checked.textContent, /^Use an existing folder/, 'a saved one opens as Use an existing folder');
   assert.match(h.$('brain-folder').textContent, /\/Users\/sam\/Notes/, 'with its folder');
   assert.equal(h.$('next').disabled, false);
+}
+// The interface language: a lang message redraws whatever step is on screen in Spanish (its own text and the page's
+// static data-t text), without moving or restarting it; English again gives back exactly the English it had.
+{
+  const es = translator('es');
+  const look = (g, sec) => [g.$(sec).textContent, g.$('next').textContent, g.$('skip').textContent, g.$('back').textContent,
+    ...[...g.$(sec).querySelectorAll('[aria-label], [placeholder], [title]')].flatMap((n) => ['aria-label', 'placeholder', 'title'].map((a) => n.getAttribute(a) ?? ''))].join('\n');
+  const order = ['step-welcome', 'step-perms', 'step-brain', 'step-ai', 'step-voice', 'step-demo', 'step-keys', 'step-chat', 'step-secondbrain', 'step-find'];
+  for (const [i, sec] of order.entries()) {
+    const g = openGuide();
+    await tick();
+    g.reply(state({ step: i }));
+    await tick(5);
+    const en = look(g, sec);
+    g.reply(langMessage('es'));
+    await tick(5);
+    assert.deepEqual(g.visible(), [sec], `${sec}: stays on the step`);
+    assert.deepEqual(g.steps(), [i], `${sec}: without going anywhere`);
+    assert.equal(g.doc.documentElement.getAttribute('lang'), 'es');
+    assert.notEqual(look(g, sec), en, `${sec}: redrawn in Spanish`);
+    g.reply(langMessage('en'));
+    await tick(5);
+    assert.equal(look(g, sec), en, `${sec}: and back to the same English`);
+    if (sec === 'step-perms') g.click('back'); // stops its permission polling
+  }
+  // A few in detail: the step's own text, the buttons and the page's static text.
+  const g = openGuide();
+  await tick();
+  g.reply(state({ step: 3 }));
+  await tick();
+  g.reply(langMessage('es'));
+  assert.equal(g.$('ai-lead').textContent, es("Sign in with an AI account you have. Using GG Coder? You're already in."));
+  assert.notEqual(g.$('ai-lead').textContent, "Sign in with an AI account you have. Using GG Coder? You're already in.");
+  assert.equal(g.$('next').textContent, es('Continue'));
+  assert.equal(g.$('h-2').textContent, es('Give me a brain'), 'static HTML (data-t) too');
+  assert.equal(g.$('key-input').getAttribute('placeholder'), es('Paste API key'), 'and its placeholders');
+  assert.equal(g.$('step-name').textContent, es('Step {n} of {total}: {name}', { n: 4, total: 10, name: es('Connect AI') }), 'the step name read out');
+  const live = [...g.$('ai-version').querySelectorAll('button')].find((b) => b.textContent.startsWith('Live'));
+  assert.match(live.textContent, new RegExp(es('Talk out loud in real time, uses Gemini')), 'the Classic / Live cards');
 }
 console.log('cp11-12-guide: CP-11 onboarding flow and CP-12 pasted keys ok');
