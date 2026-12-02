@@ -5,8 +5,11 @@
 // follows the language you talk in (speechLang), not this.
 import { execFile } from 'node:child_process';
 import es from './locales/es.json' with { type: 'json' };
+// One file per surface, merged per language (so the panel's and the setup guide's translations can be edited apart).
+import esPanel from './locales/es.panel.json' with { type: 'json' };
+import esGuide from './locales/es.guide.json' with { type: 'json' };
 
-export const CATALOGS = { es };
+export const CATALOGS = { es: { ...es, ...esPanel, ...esGuide } };
 // The choices in Settings, each named in its own language.
 const NAMES = { en: 'English', es: 'Español' };
 export const UI_LANGS = [['auto', 'Automatic'], ['en', NAMES.en], ...Object.keys(CATALOGS).map((id) => [id, NAMES[id] ?? id])];
@@ -32,7 +35,7 @@ const fill = (s, vars) => (vars ? String(s).replace(/\{(\w+)\}/g, (m, k) => (var
 /** t for a language: (text, vars) → the translation (or text), placeholders filled. */
 export const translator = (lang, catalogs = CATALOGS) => {
   const cat = own(catalogs, lang) ? catalogs[lang] : null;
-  return (text, vars) => fill(cat && own(cat, text) ? cat[text] : text, vars);
+  return (text, vars) => fill(cat && own(cat, text) && cat[text] != null ? cat[text] : text, vars); // an empty value is English
 };
 
 /** What a page needs to show itself in the language: sent as { type: 'ui' | 'panel' | 'onboard', msg }. */
@@ -43,7 +46,8 @@ export const parseAppleLanguages = (out) => [...String(out ?? '').matchAll(/^\s*
 
 /** The computer's preferred languages, most wanted first. Never throws; [] when it can't tell. */
 export function osLanguages({ platform = process.platform, env = process.env, run = execFile } = {}) {
-  const fromEnv = () => [env.LC_ALL, env.LC_MESSAGES, env.LANG, Intl.DateTimeFormat().resolvedOptions().locale].filter((x) => x && x !== 'C' && x !== 'POSIX');
+  // LANGUAGE (GNU): a colon-separated list, most wanted first; then the locale variables.
+  const fromEnv = () => [...String(env.LANGUAGE ?? '').split(':'), env.LC_ALL, env.LC_MESSAGES, env.LANG, Intl.DateTimeFormat().resolvedOptions().locale].filter((x) => x && x !== 'C' && x !== 'POSIX');
   if (platform !== 'darwin') return Promise.resolve(fromEnv());
   // The app ships no localizations, so the system's own locale APIs answer English here: ask for the list itself.
   return new Promise((resolve) => {

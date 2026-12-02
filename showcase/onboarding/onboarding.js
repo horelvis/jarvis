@@ -1399,7 +1399,7 @@
   // ---------------------------------------------------------------- messages from the app
   window.__onboard = (msg) => {
     switch (msg.kind) {
-      case 'lang': Jarvis.setLang?.(msg); return; // the interface language (i18n.js)
+      case 'lang': Jarvis.setLang?.(msg); Jarvis.translateDom?.(); window.__guideLang?.(); return; // the interface language (i18n.js); __guideLang redraws the step on screen
       case 'copied': {
         if (msg.which === 'problem') {
           const b = copyLink; copyLink = null;

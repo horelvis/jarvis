@@ -1059,9 +1059,9 @@
     // The interface language (i18n.mjs): Automatic follows the computer; the others are named in their own language.
     const langName = (id) => (state.uiLangs?.find(([x]) => x === id) ?? [])[1] ?? 'English';
     return [
-      state.uiLangs ? group(t('Interface language'), t('Menus, this panel, the setup guide and my bubbles. What I say aloud follows the language you speak.'), null,
+      state.uiLangs ? group(t('Interface language'), t('Menus, this panel and the setup guide. What I say aloud follows the language you speak.'), null,
         picks(t('Interface language'), state.uiLangs.map(([id, label]) => [id, id === 'auto' ? t('Automatic') : label]), state.uiLang, (x) => act(`uilang:${x}`), 'uilang',
-          { auto: t('Automatic follows your computer: now {lang}.', { lang: langName(state.uiLangNow) }) })) : null,
+          { auto: t('Automatic follows your computer: now {lang}.', { lang: langName(state.uiLangAuto) }) })) : null,
       group(t('General'), t('What I may do, and when I start.'), null,
         toggle(t('Sound effects'), null, state.sound, () => act('sound'), 'sound'),
         state.notch != null ? group(t('Where I appear'), t('Beside your cursor, or from the top of the screen.'), null,
@@ -1397,7 +1397,7 @@
 
   window.__panel = (m) => {
     // The interface language (i18n.js): pages redraw in it.
-    if (m.kind === 'lang') { Jarvis.setLang?.(m); relabelNav(); if (state) render(); return; }
+    if (m.kind === 'lang') { Jarvis.setLang?.(m); Jarvis.translateDom?.(); relabelNav(); if (state) render(); return; }
     if (m.kind === 'state') {
       const first = !state; state = m.state;
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
@@ -1468,7 +1468,7 @@
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null },
         { name: 'gmail', remote: true, where: 'https://gmailmcp.googleapis.com/mcp/v1', enabled: true, state: 'needs-client', toolCount: 0, error: 'Incompatible auth server: does not support dynamic client registration', redirect: 'http://localhost:41999/oauth/callback', clientId: null, clientSecret: false }],
-      uiLang: 'auto', uiLangs: [['auto', 'Automatic'], ['en', 'English'], ['es', 'Español']], uiLangNow: 'en',
+      uiLang: 'auto', uiLangs: [['auto', 'Automatic'], ['en', 'English'], ['es', 'Español']], uiLangNow: 'en', uiLangAuto: 'en',
       name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X'], ['max', 'Max'], ['luna', 'Luna'], ['victor', 'Victor'], ['elena', 'Elena'], ['leo', 'Leo'], ['ada', 'Ada'], ['marco', 'Marco'], ['nova', 'Nova'], ['bruno', 'Bruno'], ['aria', 'Aria']],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
