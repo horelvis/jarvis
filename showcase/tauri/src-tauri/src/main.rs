@@ -725,6 +725,49 @@ fn tray_image() -> tauri::image::Image<'static> {
 // Wide enough for the sidebar beside a page as roomy as the old one-column panel.
 const PANEL_W: f64 = 560.0;
 const PANEL_H: f64 = 560.0;
+/// The panel's corner radius: the native material behind it is cut to the same curve as panel.css's frame.
+const PANEL_RADIUS: f64 = 26.0;
+
+/// Liquid Glass: the system's own translucent material behind a window, so the desktop shows through it blurred
+/// (the page draws its glass layers on top, and is told so by `?glass=1`). macOS: the dark HUD material, Windows:
+/// Acrylic. Linux has none: the page paints smoked glass instead.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn glass_effects(radius: f64) -> tauri::utils::config::WindowEffectsConfig {
+    use tauri::window::{Effect, EffectsBuilder};
+    #[cfg(target_os = "macos")]
+    let b = EffectsBuilder::new().effect(Effect::HudWindow).state(tauri::window::EffectState::Active).radius(radius);
+    #[cfg(target_os = "windows")]
+    let b = EffectsBuilder::new().effect(Effect::Acrylic).radius(radius);
+    b.build()
+}
+/// The query a page with native glass behind it is opened with.
+const GLASS_QUERY: &str = if cfg!(any(target_os = "macos", target_os = "windows")) { "glass=1" } else { "" };
+
+/// macOS: fades the whole window (the native material with it) to `alpha` over `secs`, as the system's own panels
+/// appear and go; the page's own animation plays inside it.
+#[cfg(target_os = "macos")]
+fn fade_window(w: &WebviewWindow, alpha: f64, secs: f64, from: Option<f64>) {
+    let Ok(p) = w.ns_window() else { return };
+    let p = p as usize;
+    let _ = w.run_on_main_thread(move || unsafe {
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject};
+        let win = p as *mut AnyObject;
+        if let Some(a) = from {
+            let _: () = msg_send![win, setAlphaValue: a];
+        }
+        let Some(ctx) = AnyClass::get(c"NSAnimationContext") else {
+            let _: () = msg_send![win, setAlphaValue: alpha];
+            return;
+        };
+        let _: () = msg_send![ctx, beginGrouping];
+        let cur: *mut AnyObject = msg_send![ctx, currentContext];
+        let _: () = msg_send![cur, setDuration: secs];
+        let anim: *mut AnyObject = msg_send![win, animator];
+        let _: () = msg_send![anim, setAlphaValue: alpha];
+        let _: () = msg_send![ctx, endGrouping];
+    });
+}
 
 /// Plays the panel's close animation, then hides it (unless it was opened again meanwhile). why: what closed it,
 /// for the log (blur, icon, esc, panel).
@@ -735,6 +778,8 @@ pub(crate) fn hide_panel(app: &AppHandle, why: &'static str) {
     }
     let gen = PANEL_GEN.load(Ordering::SeqCst);
     let _ = w.eval("window.__panelShut&&__panelShut()");
+    #[cfg(target_os = "macos")]
+    fade_window(&w, 0.0, PANEL_SHUT_MS as f64 / 1000.0, None);
     let app = app.clone();
     thread::spawn(move || {
         // A little past the animation, so its last frame has drawn before the window goes.
@@ -767,6 +812,8 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
             PANEL_GEN.fetch_add(1, Ordering::SeqCst);
             PANEL_CLOSING.store(false, Ordering::SeqCst);
             let _ = w.eval(panel_open_js());
+            #[cfg(target_os = "macos")]
+            fade_window(w, 1.0, 0.2, None);
             let _ = w.set_focus();
             return;
         }
@@ -778,7 +825,8 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
     let w = match existing {
         Some(w) => w,
         None => {
-            let b = WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("panel/index.html".into()))
+            let url = if GLASS_QUERY.is_empty() { "panel/index.html".to_string() } else { format!("panel/index.html?{GLASS_QUERY}") };
+            let b = WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App(url.into()))
                 .title("Jarvis")
                 .inner_size(PANEL_W, PANEL_H)
                 .resizable(false)
@@ -790,11 +838,15 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                 .always_on_top(true)
                 .skip_taskbar(true)
                 .visible_on_all_workspaces(true)
-                // Transparent, so it opens and closes as its own shape (panel.css draws the frame).
-                // No native shadow: macOS works it out from the drawn pixels and would trail the animation.
+                // Transparent, so it's its own rounded shape (panel.css draws the frame), with the native glass
+                // material behind it where there is one.
                 .transparent(true)
-                .shadow(false)
                 .visible(false);
+            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            let b = b.effects(glass_effects(PANEL_RADIUS));
+            // macOS draws the shadow from the rounded material (the whole window fades, so it doesn't trail);
+            // elsewhere a shadow would be a rectangle around the corners.
+            let b = b.shadow(cfg!(target_os = "macos"));
             match b.build() {
                 Ok(w) => {
                     #[cfg(target_os = "macos")]
@@ -820,6 +872,8 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
     PANEL_GEN.fetch_add(1, Ordering::SeqCst);
     PANEL_CLOSING.store(false, Ordering::SeqCst);
     let _ = w.eval(panel_open_js());
+    #[cfg(target_os = "macos")]
+    fade_window(&w, 1.0, 0.2, Some(0.0));
     let _ = w.show();
     let _ = w.set_focus();
     activate_window(app, PANEL_LABEL);
@@ -935,7 +989,8 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
         }
         return;
     }
-    let url = if chat { "onboarding/index.html?mode=chat" } else { "onboarding/index.html" };
+    let query = [if chat { "mode=chat" } else { "" }, GLASS_QUERY].into_iter().filter(|q| !q.is_empty()).collect::<Vec<_>>().join("&");
+    let url = if query.is_empty() { "onboarding/index.html".to_string() } else { format!("onboarding/index.html?{query}") };
     let mut b = WebviewWindowBuilder::new(app, ONBOARDING_LABEL, WebviewUrl::App(url.into()))
         .title(if chat { "Get to know you" } else { "Welcome to Jarvis" })
         .inner_size(780.0, 540.0)
@@ -945,8 +1000,16 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
         .center()
         // macOS: the first click acts even while another app is active, instead of only activating Jarvis.
         .accept_first_mouse(true)
-        .focused(true)
-        .background_color(tauri::window::Color(5, 16, 18, 255));
+        .focused(true);
+    // The native glass material behind the page where there is one; Linux keeps an opaque smoked background.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        b = b.transparent(true).effects(glass_effects(0.0));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        b = b.background_color(tauri::window::Color(14, 16, 20, 255));
+    }
     #[cfg(target_os = "macos")]
     {
         b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);

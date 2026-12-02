@@ -5,6 +5,8 @@
 // labelled preview with sample data instead.
 (() => {
   'use strict';
+  // The window has the system's glass material behind it (main.rs opens it with ?glass=1): the page lets it show.
+  if (new URLSearchParams(location.search).has('glass')) document.documentElement.classList.add('glass');
   const $ = (id) => document.getElementById(id);
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? preview();
@@ -1375,8 +1377,8 @@
   const body = $('frame');
   body.addEventListener('animationend', (e) => {
     if (e.target !== body) return;
-    if (e.animationName === 'crt-on' && body.classList.contains('opening')) body.classList.remove('opening');
-    else if (e.animationName === 'crt-off' && body.classList.contains('shutting')) { body.classList.remove('shutting'); body.classList.add('shut'); }
+    if (e.animationName === 'glass-in' && body.classList.contains('opening')) body.classList.remove('opening');
+    else if (e.animationName === 'glass-out' && body.classList.contains('shutting')) { body.classList.remove('shutting'); body.classList.add('shut'); }
   });
   window.__panelOpen = (fromBottom = false) => {
     body.classList.remove('shut', 'shutting', 'opening');

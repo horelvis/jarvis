@@ -4,6 +4,8 @@
 // opened in a plain browser it runs a simulated preview instead.
 (() => {
   'use strict';
+  // The window has the system's glass material behind it (main.rs opens it with ?glass=1): the page lets it show.
+  if (new URLSearchParams(location.search).has('glass')) document.documentElement.classList.add('glass');
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
