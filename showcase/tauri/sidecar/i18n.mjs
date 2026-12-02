@@ -46,8 +46,14 @@ export const parseAppleLanguages = (out) => [...String(out ?? '').matchAll(/^\s*
 
 /** The computer's preferred languages, most wanted first. Never throws; [] when it can't tell. */
 export function osLanguages({ platform = process.platform, env = process.env, run = execFile } = {}) {
-  // LANGUAGE (GNU): a colon-separated list, most wanted first; then the locale variables.
-  const fromEnv = () => [...String(env.LANGUAGE ?? '').split(':'), env.LC_ALL, env.LC_MESSAGES, env.LANG, Intl.DateTimeFormat().resolvedOptions().locale].filter((x) => x && x !== 'C' && x !== 'POSIX');
+  // LANGUAGE (GNU): a colon-separated list, most wanted first, then the locale variables. Like gettext, LANGUAGE is
+  // ignored when the locale itself is C or POSIX.
+  const plain = (x) => x === 'C' || x === 'POSIX';
+  const fromEnv = () => {
+    const locale = env.LC_ALL || env.LC_MESSAGES || env.LANG;
+    const list = plain(locale) ? [] : String(env.LANGUAGE ?? '').split(':').map((x) => x.trim());
+    return [...list, env.LC_ALL, env.LC_MESSAGES, env.LANG, Intl.DateTimeFormat().resolvedOptions().locale].filter((x) => x && !plain(x));
+  };
   if (platform !== 'darwin') return Promise.resolve(fromEnv());
   // The app ships no localizations, so the system's own locale APIs answer English here: ask for the list itself.
   return new Promise((resolve) => {

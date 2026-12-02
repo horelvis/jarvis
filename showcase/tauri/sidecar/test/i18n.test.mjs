@@ -182,14 +182,14 @@ assert.match(src('../sidekick.mjs'), /osLanguages\(\)\.then\([^\n]*\.catch\(\(e\
 {
   // An empty catalog value falls back to the English instead of showing "null".
   assert.equal(translator('es', { es: { A: null, B: undefined } })('A'), 'A');
-  assert.equal(translator('es', { es: { A: null } })('A {x}', { x: 1 }), 'A 1');
+  assert.equal(translator('es', { es: { 'A {x}': null } })('A {x}', { x: 1 }), 'A 1', 'an empty value with placeholders: the English, filled');
   // Linux's LANGUAGE list (most wanted first, colon-separated) comes before LANG.
   assert.deepEqual((await osLanguages({ platform: 'linux', env: { LANGUAGE: 'es:en', LANG: 'de_DE.UTF-8' } })).slice(0, 3), ['es', 'en', 'de_DE.UTF-8']);
   // Catalogs per surface (panel, setup guide), merged into one per language.
   assert.ok(src('../i18n.mjs').includes("./locales/es.panel.json") && src('../i18n.mjs').includes("./locales/es.guide.json"));
   // Automatic's hint names what Automatic would pick (the computer's language), whatever is chosen now.
   const side = src('../sidekick.mjs');
-  assert.match(side, /uiLangAuto: resolveLang\('auto', osLangs, \{\}\)/);
+  assert.match(side, /uiLangAuto: resolveLang\('auto', osLangs\)/, 'Automatic as it would resolve here (JARVIS_UI_LANG included, so tests are the same on every machine)');
   const panel = src('../../../panel/panel.js');
   assert.match(panel, /t\('Automatic follows your computer: now \{lang\}\.', \{ lang: langName\(state\.uiLangAuto\) \}\)/);
   // The picker promises only what's translated.
@@ -221,4 +221,7 @@ assert.match(src('../sidekick.mjs'), /osLanguages\(\)\.then\([^\n]*\.catch\(\(e\
   assert.equal(b.attrs.placeholder, 'Your name');
   delete globalThis.window; delete globalThis.document;
 }
+// LANGUAGE is GNU's: ignored when the locale is C or POSIX, and its entries are trimmed.
+assert.equal((await osLanguages({ platform: 'linux', env: { LANGUAGE: 'es:en', LC_ALL: 'C', LANG: 'en_US.UTF-8' } }))[0], 'en_US.UTF-8', 'LANGUAGE ignored under C');
+assert.deepEqual((await osLanguages({ platform: 'linux', env: { LANGUAGE: ' es : fr ', LANG: 'de_DE' } })).slice(0, 2), ['es', 'fr']);
 console.log('i18n tests: passed');
