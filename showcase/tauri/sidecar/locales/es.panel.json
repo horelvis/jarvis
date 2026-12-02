@@ -438,5 +438,6 @@
   "Copied. Paste it into a new custom shortcut.": "Copiado. Pégalo en un atajo personalizado nuevo.",
   "Couldn't copy it. Select the command and copy it instead.": "No se pudo copiar. Selecciona el comando y cópialo tú.",
   "Quit": "Salir",
-  "Panel": "Panel"
+  "Panel": "Panel",
+  "I don’t listen at all: no wake word, talk keys, auto-listen or Live.": "No escucho nada: ni palabra de activación, ni teclas para hablar, ni escucha automática, ni Live."
 }

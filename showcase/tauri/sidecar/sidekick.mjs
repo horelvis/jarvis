@@ -162,7 +162,7 @@ const DEFAULTS = {
   fallbacks: ['', ''], // backup models, in order, for when the default hits its usage limit (limits.mjs)
   efforts: {}, // how hard each model slot thinks: default, each heavy job, backup1, backup2 ('' = automatic, 'off', or a level)
   notch: 'off', // where I appear: 'off' (beside the cursor, default), 'drop' (the capsule) or 'spread' (a Mac's notch; see notchMode)
-  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: DEFAULT_LOOK, introDone: false,
+  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, micOff: false, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: DEFAULT_LOOK, introDone: false,
   voiceMode: DEFAULT_VOICE_MODE, // how I talk: 'classic' (speech to text, the brain, text to speech) or 'live' (a Gemini Live call)
   liveVoice: null, // the Gemini Live voice (a prebuilt one); null follows the look's Gemini voice
   liveModel: DEFAULT_LIVE_MODEL, // the Gemini Live model
@@ -2336,10 +2336,24 @@ async function saveDiagnostics() {
   }
 }
 
+// Mic off: the voice helper closes the mic for every way of listening (the wake word, the talk and highlight keys,
+// auto-listen, Live) until it's switched back on; what the sidecar starts itself is refused here too. Saved, so it
+// survives a restart. (Not "mute": muteWhileTalking already means silencing the Mac while you talk.)
+function setMicOff(on) {
+  config.micOff = !!on;
+  saveConfig();
+  logLine('mic_off', { on: config.micOff });
+  if (config.micOff) { autoTurn = null; send({ type: 'listen_cancel' }); liveCall.hangUp('mic_off'); }
+  voiceConfig();
+  menu();
+}
+// The talk keys (or `jarvis --talk`) while the mic is off: nothing listens, Jarvis just says so.
+const micOffNote = () => say(t('My microphone is off. Turn it back on from the Jarvis menu or the panel.'), 'happy');
+
 // The right-click menu: the basics. Everything else (memory, model, settings, updates) is in the panel.
 function menu() {
   const current = getModel(config.model);
-  const status = busy ? t('{name} is working…', { name: lookName() }) : loggingIn ? t('Signing in to {provider}…', { provider: PROVIDER_LABELS[loggingIn] }) : current ? `${current.name} · ${PROVIDER_LABELS[config.provider] ?? config.provider}` : t('Not signed in');
+  const status = config.micOff ? t('Microphone off') : busy ? t('{name} is working…', { name: lookName() }) : loggingIn ? t('Signing in to {provider}…', { provider: PROVIDER_LABELS[loggingIn] }) : current ? `${current.name} · ${PROVIDER_LABELS[config.provider] ?? config.provider}` : t('Not signed in');
   const items = [
     { id: 'status', label: status, enabled: false },
     { sep: true },
@@ -2348,6 +2362,7 @@ function menu() {
     { id: 'ask', label: t('Ask {name}…', { name: lookName() }), enabled: !busy },
     ...(SNAP_OK ? [{ id: 'snap', label: t('Ask About an Area…'), accel: keys().snap }] : []),
     { id: 'stop', label: t('Stop'), enabled: busy },
+    ...(VOICE_OK ? [{ id: 'micoff', label: config.micOff ? t('Turn Microphone On') : t('Turn Microphone Off') }] : []),
     { id: 'diagnostics', label: t('Save Diagnostics…'), enabled: !diagnosing },
     ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? `Get Jarvis ${update.available}…` : update.installing ? `Installing ${update.available}…` : `Install Update ${update.available} and Restart`, enabled: !update.installing }] : []),
     { sep: true },
@@ -2476,7 +2491,7 @@ function panelState() {
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, micOff: !!config.micOff, autoListen: !!config.autoListen, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
@@ -2499,7 +2514,7 @@ let langInfo = null; // what the voice helper settled on for it: { id, engine, o
 // speech model (in Live the helper has no takes; its wake word opens a call, live_wake).
 const liveTalk = () => MAC && voiceModeOf(config) === 'live';
 const voiceConfig = () => {
-  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
+  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), micOff: !!config.micOff, mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
   // The native listening pill beside the cursor stays hidden while the notch capsule is where I appear.
   send({ type: 'pill', on: notchMode() === 'off' });
 };
@@ -2593,6 +2608,7 @@ async function onCli(action) {
   if (action === 'list') return showList({ seconds: 20, toggle: true });
   if (action === 'ask') return onMenu('ask');
   if (action !== 'talk' || !VOICE_OK) return;
+  if (config.micOff) return micOffNote();
   if (!config.voice) return say(`Voice is off. Switch it on on the Listening page in ${PANEL}.`, 'happy');
   if (!voiceReady()) return startVoiceDownload();
   send({ type: 'talk_toggle' });
@@ -2869,6 +2885,7 @@ async function onMenu(id, via) {
   else if (id === 'listenevery') { config.listenEvery = !config.listenEvery; saveConfig(); agentStale = true; menu(); }
   else if (id.startsWith('listensecs:') && LISTEN_SECS.includes(Number(id.slice(11)))) { config.listenSecs = Number(id.slice(11)); saveConfig(); menu(); }
   else if (id === 'snoozelisten') { config.snoozeListen = !config.snoozeListen; saveConfig(); menu(); }
+  else if (id === 'micoff' && VOICE_OK) setMicOff(!config.micOff);
   else if (id === 'wakeword' && WAKE_OK) { config.wakeWord = !config.wakeWord; saveConfig(); agentStale = true; voiceConfig(); menu(); }
   else if (id === 'wakename' && WAKE_OK) {
     const typed = await ask({ prompt: `Wake word: what should come after "Hey"? (now ${wakeName(config)}; leave empty for Jarvis)`, placeholder: 'Jarvis' });
@@ -2912,7 +2929,7 @@ let snapping = false;
 // Snap, then just talk: start listening straight away (hands-free, ends when you pause). Whatever is heard goes out
 // with the picture (onSpoken's takeSnap). If nothing is said in 12 s, ask by typing instead (areaask.mjs).
 const askAboutSnap = () => listenThenAsk({
-  pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice,
+  pending: () => snap, drop: () => { snap = null; }, voice: VOICE_OK && config.voice && !config.micOff,
   listen: () => send({ type: 'listen' }), ask, enqueue,
 });
 // Classic: a circle drawn with the highlight keys and nothing said by the time they were let go. The circled area
@@ -3169,6 +3186,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'highlight') { if (voiceModeOf(config) !== 'live') onHighlight(m.area); else if (typeof m.area?.file === 'string') fs.unlink(m.area.file).catch(() => {}); }
   // Live mode: a tap of the talk chord opens or hangs up the call, the call's mic frames, and the Mac going to sleep.
   // "Hey Jarvis" in Live: opens a call like a tap when none is open; during one it's ignored (never a hang-up).
+  // Mic off: no call opens (the helper doesn't send these then; this is the sidecar's own guard).
+  else if (config.micOff && ['live_toggle', 'live_wake', 'live_open'].includes(m.type)) { if (m.type !== 'live_wake') micOffNote(); }
+  else if (m.type === 'mic_off_pressed') micOffNote();
   else if (m.type === 'live_wake') { if (voiceModeOf(config) === 'live' && liveCall.wakeOk()) { interruptQuietly('live'); speech.stop(); liveCall.toggle().catch((e) => console.error('live', e)); } }
   else if (m.type === 'live_toggle') { if (voiceModeOf(config) === 'live') { if (!liveCall.open) { interruptQuietly('live'); speech.stop(); } liveCall.toggle().catch((e) => console.error('live', e)); } }
   // The overlay's Esc in a call. No call to hang up (the sidecar respawned mid-call): still say closed, so Esc is let go.
@@ -3184,7 +3204,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'write_tap') onWriteTap();
   else if (m.type === 'auto_listen') {
     // Still the latest reply, nothing running since, and still switched on: listen once, hands-free.
-    if (m.turn !== autoTurn || busy || !(autoListenOn() || snoozeListenOn())) return;
+    if (m.turn !== autoTurn || busy || config.micOff || !(autoListenOn() || snoozeListenOn())) return;
     autoTurn = null;
     logLine('auto_listen', { turn: m.turn });
     send({ type: 'listen', wait: autoListenOn() ? listenSecs() : 8 });
