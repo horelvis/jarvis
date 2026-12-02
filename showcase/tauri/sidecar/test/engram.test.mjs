@@ -275,7 +275,7 @@ assert.match(side, /return Promise\.race\(\[found, late\]\)/, 'never longer than
 assert.match(side, /if \(!engramOn\(\) \|\| skip\) return Promise\.resolve\(''\);/, 'off: no searches');
 assert.match(side, /const esig = live\.engram \? sigOf\(live\.engram\) : null, esend = !!esig && esig !== carriedE;/, 'the Engram section is sent only when there is one and it changed');
 assert.match(side, /return \{ turn, memory, engram: live \? '' : engramNow \};/, 'Live calls are left as they were');
-assert.match(panel, /state\.engram\?\.available \? toggle\('Engram memory', [^\n]*state\.engram\.on, \(\) => act\('engram'\), 'engram'\)/, 'the Memory page has the toggle, only when Engram is there');
+assert.match(panel, /state\.engram\?\.available \? toggle\(t\('Engram memory'\), [^\n]*state\.engram\.on, \(\) => act\('engram'\), 'engram'\)/, 'the Memory page has the toggle, only when Engram is there');
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log('engram tests: passed');
