@@ -729,19 +729,17 @@ const PANEL_H: f64 = 560.0;
 const PANEL_RADIUS: f64 = 26.0;
 
 /// Liquid Glass: the system's own translucent material behind a window, so the desktop shows through it blurred
-/// (the page draws its glass layers on top, and is told so by `?glass=1`). macOS: the dark HUD material, Windows:
-/// Acrylic. Linux has none: the page paints smoked glass instead.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+/// (the page draws its glass layers on top, and is told so by `?glass=1`). macOS only: its dark HUD material is
+/// always there and is cut to the panel's rounded corner. Windows' Acrylic stays square behind a rounded frame and
+/// isn't on every Windows (a page told it has glass would then be see-through), so Windows and Linux get the page's
+/// own smoked glass.
+#[cfg(target_os = "macos")]
 fn glass_effects(radius: f64) -> tauri::utils::config::WindowEffectsConfig {
-    use tauri::window::{Effect, EffectsBuilder};
-    #[cfg(target_os = "macos")]
-    let b = EffectsBuilder::new().effect(Effect::HudWindow).state(tauri::window::EffectState::Active).radius(radius);
-    #[cfg(target_os = "windows")]
-    let b = EffectsBuilder::new().effect(Effect::Acrylic).radius(radius);
-    b.build()
+    use tauri::window::{Effect, EffectState, EffectsBuilder};
+    EffectsBuilder::new().effect(Effect::HudWindow).state(EffectState::Active).radius(radius).build()
 }
 /// The query a page with native glass behind it is opened with.
-const GLASS_QUERY: &str = if cfg!(any(target_os = "macos", target_os = "windows")) { "glass=1" } else { "" };
+const GLASS_QUERY: &str = if cfg!(target_os = "macos") { "glass=1" } else { "" };
 
 /// macOS: fades the whole window (the native material with it) to `alpha` over `secs`, as the system's own panels
 /// appear and go; the page's own animation plays inside it.
@@ -842,7 +840,7 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                 // material behind it where there is one.
                 .transparent(true)
                 .visible(false);
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
+            #[cfg(target_os = "macos")]
             let b = b.effects(glass_effects(PANEL_RADIUS));
             // macOS draws the shadow from the rounded material (the whole window fades, so it doesn't trail);
             // elsewhere a shadow would be a rectangle around the corners.
@@ -1001,14 +999,14 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
         // macOS: the first click acts even while another app is active, instead of only activating Jarvis.
         .accept_first_mouse(true)
         .focused(true);
-    // The native glass material behind the page where there is one; Linux keeps an opaque smoked background.
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    // The native glass material behind the page on macOS; elsewhere an opaque smoked background.
+    #[cfg(target_os = "macos")]
     {
         b = b.transparent(true).effects(glass_effects(0.0));
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_os = "macos"))]
     {
-        b = b.background_color(tauri::window::Color(14, 16, 20, 255));
+        b = b.background_color(tauri::window::Color(21, 24, 28, 255));
     }
     #[cfg(target_os = "macos")]
     {

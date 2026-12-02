@@ -1,7 +1,7 @@
-// Liquid Glass: the panel and the setup guide have the system's glass material behind them where there is one (macOS,
-// Windows), and main.rs opens them with ?glass=1 so the page lets it show. The panel's material is cut to the same
-// corner as panel.css's frame. The real panel/index.html + panel.js run in a linkedom DOM inside node:vm (its browser
-// preview). No browser, no app. Run: npm test
+// Liquid Glass: the panel and the setup guide have the system's glass material behind them on macOS, and main.rs
+// opens them with ?glass=1 so the page lets it show. The panel's material is cut to the same corner as panel.css's
+// frame. The real panel/index.html + panel.js run in a linkedom DOM inside node:vm (its browser preview). No browser,
+// no app. Run: npm test
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
@@ -41,7 +41,7 @@ assert.equal(panelGlass('?glass=1'), true, '?glass=1: the panel lets the materia
 
 // main.rs: both windows get the material where there is one, and are told so in their URL.
 const rs = read('tauri/src-tauri/src/main.rs');
-assert.match(rs, /const GLASS_QUERY: &str = if cfg!\(any\(target_os = "macos", target_os = "windows"\)\) \{ "glass=1" \} else \{ "" \};/, 'glass=1 only where there is a material');
+assert.match(rs, /const GLASS_QUERY: &str = if cfg!\(target_os = "macos"\) \{ "glass=1" \} else \{ "" \};/, 'glass=1 only on macOS, the one place the material is always there and rounded');
 assert.match(rs, /format!\("panel\/index\.html\?\{GLASS_QUERY\}"\)/, 'the panel is opened with it');
 assert.match(rs, /\[if chat \{ "mode=chat" \} else \{ "" \}, GLASS_QUERY\]/, 'the guide too, beside mode=chat');
 assert.match(rs, /\.effects\(glass_effects\(PANEL_RADIUS\)\)/, 'the panel gets the material');
