@@ -20,6 +20,17 @@
   let armTimer = 0;
   const disarm = () => { clearTimeout(armTimer); if (ui.arm) { ui.arm = null; return true; } return false; };
 
+  // The interface language (jarvis/i18n.js): t('Home') is its translation, or the English itself.
+  const t = (text, vars) => (window.Jarvis && Jarvis.t ? Jarvis.t(text, vars) : String(text));
+  // The page names in the side menu are in the page's HTML: each keeps its English as a key and is redrawn in the language.
+  const relabelNav = () => {
+    for (const b of document.querySelectorAll('.navi')) {
+      const n = b.firstChild;
+      if (!n || n.nodeType !== 3) continue;
+      if (!b.dataset.en) b.dataset.en = n.textContent;
+      n.textContent = t(b.dataset.en);
+    }
+  };
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
@@ -1045,30 +1056,35 @@
         el('span', { className: 'row-btns' }, armed('Remove', 'Confirm', `handsgrant:remove:${a.id}`, `handsgrant:remove:${a.id}`, `Stop always allowing ${a.name}`))))) : null);
   }
   function generalPage() {
+    // The interface language (i18n.mjs): Automatic follows the computer; the others are named in their own language.
+    const langName = (id) => (state.uiLangs?.find(([x]) => x === id) ?? [])[1] ?? 'English';
     return [
-      group('General', 'What I may do, and when I start.', null,
-        toggle('Sound effects', null, state.sound, () => act('sound'), 'sound'),
-        state.notch != null ? group('Where I appear', 'Beside your cursor, or from the top of the screen.', null,
-          picks('Where I appear', [['off', 'Beside the cursor'], ['drop', 'Capsule'], ...(state.notchReal ? [['spread', 'Notch']] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
-            { off: 'Everything beside your cursor, as usual.', spread: 'Everything in the notch, widening sideways.', drop: state.notchReal ? 'Everything in a capsule that drops from the notch.' : 'Everything in a capsule at the top of the screen.' })) : null,
-        state.gameMode != null ? toggle('Game mode', 'In a fullscreen game, I move to a panel at the edge of the screen.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
-        toggle('Allow file edits and commands', 'Change files and run commands', state.actions, () => act('actions'), 'actions'),
-        state.actions ? toggle('Skip Allow prompts', 'Go ahead without asking first. Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
+      state.uiLangs ? group(t('Interface language'), t('Menus, this panel, the setup guide and my bubbles. What I say aloud follows the language you speak.'), null,
+        picks(t('Interface language'), state.uiLangs.map(([id, label]) => [id, id === 'auto' ? t('Automatic') : label]), state.uiLang, (x) => act(`uilang:${x}`), 'uilang',
+          { auto: t('Automatic follows your computer: now {lang}.', { lang: langName(state.uiLangNow) }) })) : null,
+      group(t('General'), t('What I may do, and when I start.'), null,
+        toggle(t('Sound effects'), null, state.sound, () => act('sound'), 'sound'),
+        state.notch != null ? group(t('Where I appear'), t('Beside your cursor, or from the top of the screen.'), null,
+          picks(t('Where I appear'), [['off', t('Beside the cursor')], ['drop', t('Capsule')], ...(state.notchReal ? [['spread', t('Notch')]] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
+            { off: t('Everything beside your cursor, as usual.'), spread: t('Everything in the notch, widening sideways.'), drop: state.notchReal ? t('Everything in a capsule that drops from the notch.') : t('Everything in a capsule at the top of the screen.') })) : null,
+        state.gameMode != null ? toggle(t('Game mode'), t('In a fullscreen game, I move to a panel at the edge of the screen.'), state.gameMode, () => act('gamemode'), 'gamemode') : null,
+        toggle(t('Allow file edits and commands'), t('Change files and run commands'), state.actions, () => act('actions'), 'actions'),
+        state.actions ? toggle(t('Skip Allow prompts'), t('Go ahead without asking first. Blocked steps stay blocked.'), state.skipAllow, () => act('skipallow'), 'skipallow') : null,
         state.hands ? handsGroup() : null,
-        state.learnSkills != null ? toggle('Learn skills', 'After a long task that worked, I keep the how-to for next time.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
-        state.login ? toggle('Open at login', null, state.login.on, () => act('login'), 'login') : null,
+        state.learnSkills != null ? toggle(t('Learn skills'), t('After a long task that worked, I keep the how-to for next time.'), state.learnSkills, () => act('learnskills'), 'learnskills') : null,
+        state.login ? toggle(t('Open at login'), null, state.login.on, () => act('login'), 'login') : null,
         state.sync ? el('div', { className: 'setting' },
-          el('span', {}, 'Sync memory', el('small', { title: state.sync.dir, textContent: !state.sync.dir ? 'Share reminders and memory with your other computer' : state.sync.error ? `Not syncing: ${state.sync.error}` : `Via ${state.sync.dir.split(/[\\/]/).filter(Boolean).pop()}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
-          state.sync.dir ? [state.sync.paused ? link('Sync anyway', () => act('syncallow'), { k: 'syncallow', danger: true, aria: 'Sync anyway, removing those items on every computer' }) : null,
-            link('Stop', () => act('syncstop'), { k: 'syncstop', aria: 'Stop syncing memory' })] : link('Set up', () => act('syncsetup'), { k: 'syncsetup', aria: 'Set up memory sync' })) : null),
+          el('span', {}, t('Sync memory'), el('small', { title: state.sync.dir, textContent: !state.sync.dir ? t('Share reminders and memory with your other computer') : state.sync.error ? t('Not syncing: {error}', { error: state.sync.error }) : `${t('Via {folder}', { folder: state.sync.dir.split(/[\\/]/).filter(Boolean).pop() })}${state.sync.at ? ` · ${new Date(state.sync.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}` })),
+          state.sync.dir ? [state.sync.paused ? link(t('Sync anyway'), () => act('syncallow'), { k: 'syncallow', danger: true, aria: t('Sync anyway, removing those items on every computer') }) : null,
+            link(t('Stop'), () => act('syncstop'), { k: 'syncstop', aria: t('Stop syncing memory') })] : link(t('Set up'), () => act('syncsetup'), { k: 'syncsetup', aria: t('Set up memory sync') })) : null),
       // Help (it was on the About page): the setup guide, the logs and a diagnostics file to send.
-      group('Help', null, null,
+      group(t('Help'), null, null,
         el('div', { className: 'links' },
-          link('Setup guide', () => act('setup', true), { k: 'setup' }),
-          link('Show logs', () => act('logs'), { k: 'logs' }),
-          link('Save diagnostics', () => act('diagnostics'), { k: 'diagnostics', aria: 'Save a diagnostics file to send when something goes wrong' }),
+          link(t('Setup guide'), () => act('setup', true), { k: 'setup' }),
+          link(t('Show logs'), () => act('logs'), { k: 'logs' }),
+          link(t('Save diagnostics'), () => act('diagnostics'), { k: 'diagnostics', aria: t('Save a diagnostics file to send when something goes wrong') }),
           // Only once there is one: the latest error anyone saw, in full, for pasting into a report.
-          state.problem ? link('Copy last error', copyProblem, { k: 'copy-problem' }) : null)),
+          state.problem ? link(t('Copy last error'), copyProblem, { k: 'copy-problem' }) : null)),
     ];
   }
   // ---------------------------------------------------------------- Second brain
@@ -1381,7 +1397,7 @@
 
   window.__panel = (m) => {
     // The interface language (i18n.js): pages redraw in it.
-    if (m.kind === 'lang') { Jarvis.setLang?.(m); if (state) render(); return; }
+    if (m.kind === 'lang') { Jarvis.setLang?.(m); relabelNav(); if (state) render(); return; }
     if (m.kind === 'state') {
       const first = !state; state = m.state;
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
@@ -1452,6 +1468,7 @@
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null },
         { name: 'gmail', remote: true, where: 'https://gmailmcp.googleapis.com/mcp/v1', enabled: true, state: 'needs-client', toolCount: 0, error: 'Incompatible auth server: does not support dynamic client registration', redirect: 'http://localhost:41999/oauth/callback', clientId: null, clientSecret: false }],
+      uiLang: 'auto', uiLangs: [['auto', 'Automatic'], ['en', 'English'], ['es', 'Español']], uiLangNow: 'en',
       name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X'], ['max', 'Max'], ['luna', 'Luna'], ['victor', 'Victor'], ['elena', 'Elena'], ['leo', 'Leo'], ['ada', 'Ada'], ['marco', 'Marco'], ['nova', 'Nova'], ['bruno', 'Bruno'], ['aria', 'Aria']],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,

@@ -2339,19 +2339,19 @@ async function saveDiagnostics() {
 // The right-click menu: the basics. Everything else (memory, model, settings, updates) is in the panel.
 function menu() {
   const current = getModel(config.model);
-  const status = busy ? `${lookName()} is working…` : loggingIn ? `Signing in to ${PROVIDER_LABELS[loggingIn]}…` : current ? `${current.name} · ${PROVIDER_LABELS[config.provider] ?? config.provider}` : 'Not signed in';
+  const status = busy ? t('{name} is working…', { name: lookName() }) : loggingIn ? t('Signing in to {provider}…', { provider: PROVIDER_LABELS[loggingIn] }) : current ? `${current.name} · ${PROVIDER_LABELS[config.provider] ?? config.provider}` : t('Not signed in');
   const items = [
     { id: 'status', label: status, enabled: false },
     { sep: true },
-    { id: 'panel', label: 'Open Panel…' },
-    { id: 'show', label: `Show ${lookName()}`, ...(HOTKEYS_OK ? { accel: keys().summon } : {}) },
-    { id: 'ask', label: `Ask ${lookName()}…`, enabled: !busy },
-    ...(SNAP_OK ? [{ id: 'snap', label: 'Ask About an Area…', accel: keys().snap }] : []),
-    { id: 'stop', label: 'Stop', enabled: busy },
-    { id: 'diagnostics', label: 'Save Diagnostics…', enabled: !diagnosing },
+    { id: 'panel', label: t('Open Panel…') },
+    { id: 'show', label: t('Show {name}', { name: lookName() }), ...(HOTKEYS_OK ? { accel: keys().summon } : {}) },
+    { id: 'ask', label: t('Ask {name}…', { name: lookName() }), enabled: !busy },
+    ...(SNAP_OK ? [{ id: 'snap', label: t('Ask About an Area…'), accel: keys().snap }] : []),
+    { id: 'stop', label: t('Stop'), enabled: busy },
+    { id: 'diagnostics', label: t('Save Diagnostics…'), enabled: !diagnosing },
     ...(update.available ? [{ sep: true }, { id: 'install_update', label: update.page ? `Get Jarvis ${update.available}…` : update.installing ? `Installing ${update.available}…` : `Install Update ${update.available} and Restart`, enabled: !update.installing }] : []),
     { sep: true },
-    { id: 'quit', label: 'Quit Jarvis' },
+    { id: 'quit', label: t('Quit Jarvis') },
   ];
   send({ type: 'menu', items });
   panel();

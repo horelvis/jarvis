@@ -63,6 +63,8 @@ assert.ok(UI_LANGS.some(([id, label]) => id === 'es' && label === 'Español'));
   const used = new Set();
   const lit = /\bt\(\s*(['"`])((?:\\.|(?!\1).)*)\1/g;
   for (const f of files) for (const m of src(f).matchAll(lit)) used.add(m[2].replace(/\\(['"`\\])/g, '$1'));
+  // The side menu's page names live in the panel's HTML; relabelNav translates them from there.
+  for (const m of src('../../../panel/index.html').matchAll(/class="px navi"[^>]*>([^<]+)</g)) used.add(m[1].replace(/&#39;|&apos;/g, "'"));
   const holes = (s) => [...String(s).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
   for (const [lang, cat] of Object.entries(CATALOGS)) for (const [key, value] of Object.entries(cat)) {
     assert.ok(used.has(key), `${lang}.json: "${key}" isn't a t(...) string anywhere`);
@@ -107,5 +109,41 @@ assert.match(src('run.mjs'), /JARVIS_UI_LANG: 'en'/, 'tests run in English whate
   assert.match(side, /ob\(langMessage\(uiLang\(\)\)\)/, 'the setup guide gets it');
   assert.match(side, /send\(\{ type: 'panel', msg: langMessage\(uiLang\(\)\) \}\)/, 'the panel gets it');
   assert.match(side, /\/\^uilang:\(\\w\+\)\$\//, 'the panel can change it');
+}
+// The first slice in Spanish: the tray menu, the panel's page names and General page (with the new picker), and the
+// overlay's "Listening…". Every one has a translation, and the code passes it through t().
+{
+  const SLICE = {
+    menu: ['Not signed in', '{name} is working…', 'Signing in to {provider}…', 'Open Panel…', 'Show {name}', 'Ask {name}…', 'Ask About an Area…', 'Stop', 'Save Diagnostics…', 'Quit Jarvis'],
+    nav: ['Home', 'Memory', 'Abilities', 'Model', 'Appearance', 'Speaking', 'Listening', 'Shortcuts', 'General', 'Second brain', "What's new"],
+    general: ['General', 'What I may do, and when I start.', 'Sound effects', 'Where I appear', 'Beside your cursor, or from the top of the screen.', 'Beside the cursor', 'Capsule', 'Notch',
+      'Everything beside your cursor, as usual.', 'Everything in the notch, widening sideways.', 'Everything in a capsule that drops from the notch.', 'Everything in a capsule at the top of the screen.',
+      'Game mode', 'In a fullscreen game, I move to a panel at the edge of the screen.', 'Allow file edits and commands', 'Change files and run commands', 'Skip Allow prompts',
+      'Go ahead without asking first. Blocked steps stay blocked.', 'Learn skills', 'After a long task that worked, I keep the how-to for next time.', 'Open at login', 'Sync memory',
+      'Share reminders and memory with your other computer', 'Not syncing: {error}', 'Via {folder}', 'Sync anyway', 'Sync anyway, removing those items on every computer', 'Stop syncing memory',
+      'Set up', 'Set up memory sync', 'Help', 'Setup guide', 'Show logs', 'Save diagnostics', 'Save a diagnostics file to send when something goes wrong', 'Copy last error',
+      'Interface language', 'Menus, this panel, the setup guide and my bubbles. What I say aloud follows the language you speak.', 'Automatic', 'Automatic follows your computer: now {lang}.'],
+    overlay: ['Listening…', 'Listening… tap again to send'],
+  };
+  const es = translator('es');
+  const SAME = new Set(['General']); // written the same in Spanish
+  for (const [part, keys] of Object.entries(SLICE)) for (const k of keys) {
+    if (SAME.has(k)) assert.ok(Object.hasOwn(CATALOGS.es, k), `${part}: "${k}" is in the Spanish catalog`);
+    else assert.notEqual(es(k), k, `${part}: "${k}" has a Spanish translation`);
+  }
+  assert.equal(es('Show {name}', { name: 'Max' }), 'Mostrar a Max');
+  assert.equal(es('Open Panel…'), 'Abrir panel…');
+  assert.equal(es('Listening…'), 'Escuchando…');
+  // The code says them through t().
+  const side = src('../sidekick.mjs'), menu = side.slice(side.indexOf('function menu() {'), side.indexOf('\n}\n', side.indexOf('function menu() {')));
+  for (const k of ['Open Panel…', 'Ask About an Area…', 'Save Diagnostics…', 'Quit Jarvis', 'Not signed in']) assert.ok(menu.includes(`t('${k}')`), `the menu says "${k}" through t()`);
+  assert.match(menu, /t\('Show \{name\}', \{ name: lookName\(\) \}\)/);
+  const panel = src('../../../panel/panel.js'), general = panel.slice(panel.indexOf('  function generalPage() {'), panel.indexOf('  // ---------------------------------------------------------------- Second brain'));
+  for (const k of SLICE.general) assert.ok(general.includes(`t('${k.replace(/'/g, "\\'")}'`) || general.includes(`t("${k}"`), `the General page says "${k}" through t()`);
+  assert.match(general, /picks\(t\('Interface language'\), state\.uiLangs\.map/, 'the Interface language picker');
+  assert.match(general, /act\(`uilang:\$\{x\}`\)/);
+  assert.match(panel, /b\.dataset\.en/, 'page names keep their English key and redraw in the language');
+  const host = src('../../../jarvis/host.js');
+  assert.match(host, /Jarvis\.t\('Listening… tap again to send'\) : Jarvis\.t\('Listening…'\)/);
 }
 console.log('i18n tests: passed');
