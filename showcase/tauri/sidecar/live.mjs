@@ -12,7 +12,7 @@
 //   {type:'interrupted'}           you cut in: stop playback now
 //   {type:'toolCall', calls}       [{id, name, args}]; answer with respond()
 //   {type:'toolCancel', ids}       Gemini dropped those calls (you cut in): abort them
-//   {type:'error', reason, message}  reason: key | quota | network | dropped; the call is over
+//   {type:'error', reason, message}  reason: key | credit | quota | network | dropped; the call is over
 import { DEFAULT_LIVE_MODEL } from './voicemode.mjs';
 
 export const LIVE_IN_RATE = 16000;
@@ -29,6 +29,9 @@ export const geminiConnect = (key, load = () => import('@google/genai')) => asyn
 export function reasonFor(text) {
   const s = String(text ?? '');
   if (/api[ _-]?key|permission[ _-]?denied|unauthori[sz]ed|response: 40[13]\b/i.test(s)) return 'key';
+  // Out of credit before quota: a prepaid project that ran dry also says RESOURCE_EXHAUSTED. Kept specific, because
+  // Google's usual quota message mentions "plan and billing details" too.
+  if (/credits? (are |is )?depleted|prepayment credit|out of credits?|insufficient[ _-]?(quota|credit|balance|funds)|credit balance|payment[ _-]?required|\b402\b/i.test(s)) return 'credit';
   if (/quota|resource[ _-]?exhausted|rate[ -]?limit/i.test(s)) return 'quota';
   return null;
 }

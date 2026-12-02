@@ -182,6 +182,11 @@ const setup = ({ tools = [], key = 'k', answer = null, newTurn, now } = {}) => {
 
 { // The mic card names the cause: a refused permission points to the Privacy settings, any other mic trouble stays general.
   assert.match(liveErrorText('mic_permission'), /Privacy settings/);
+  // Out of credit says so, and where to top up: Gemini's AI Studio, or the other provider by name.
+  assert.match(liveErrorText('credit'), /Gemini has no credit left/);
+  assert.match(liveErrorText('credit'), /ai\.studio\/projects/);
+  assert.match(liveErrorText('credit', { label: 'Grok Voice', keyFrom: 'xai' }), /^Grok Voice has no credit left/);
+  assert.doesNotMatch(liveErrorText('credit'), /internet/, 'not a network problem');
   assert.match(liveErrorText('mic_permission'), /Classic/);
   assert.doesNotMatch(liveErrorText('mic'), /Privacy/);
 }
