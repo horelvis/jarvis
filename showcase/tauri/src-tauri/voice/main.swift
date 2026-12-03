@@ -625,6 +625,8 @@ final class Voice {
     private var configObserver: NSObjectProtocol?
     // Wake word: on in settings; held off while Jarvis answers and speaks; resting just after a take.
     private var wakeOn = false
+    // Mic off ({"cmd":"mic_off"}): nothing opens the mic (wake word, talk and highlight keys, listen, Live) until it's on.
+    private var micOff = false
     var wakeHold = false {
         didSet { if wakeOn && wakeHold != oldValue { wakeLog(wakeHold ? "paused while Jarvis answers" : "resumed") } }
     }
@@ -833,6 +835,7 @@ final class Voice {
         if !on { return liveMic.stop() }
         guard liveMode else { return log("live capture refused: not in live mode") }
         if phase == .wake { stopWake() }
+        guard !micOff else { liveWanted = false; return log("live capture refused: the mic is off") }
         switch LiveMic.access(AVCaptureDevice.authorizationStatus(for: .audio)) {
         case .open: openLiveMic()
         case .refused: emit(["type": "error", "code": "live_mic", "reason": "permission"])
@@ -913,7 +916,9 @@ final class Voice {
 
         switch phase {
         case .idle:
-            if let c = started { arm(now, highlight: c == .highlight) }
+            // Mic off: nothing listens; the sidecar says the mic is off and how to turn it back on.
+            if started != nil && micOff { emit(["type": "mic_off_pressed"]) }
+            else if let c = started { arm(now, highlight: c == .highlight) }
             else if wakeAllowed(now) { startWake(now) }
         case .wake:
             if let c = started { stopWake(); arm(now, highlight: c == .highlight); return }
@@ -1112,6 +1117,7 @@ final class Voice {
     /// The shell saw ⌃⌥S: that ⌃⌥ was a shortcut, not a request to talk.
     /// Start listening hands-free without a key press (after an area snap). Ends on a pause or a tap.
     func listenNow(wait: Double? = nil) {
+        guard !micOff else { return log("listen refused: the mic is off") }
         if phase == .wake { stopWake() }
         guard phase == .idle, !liveMode else { return }
         arm(uptime())
@@ -1126,6 +1132,18 @@ final class Voice {
         blocked = true
     }
 
+    /// Mic off: stops wake listening, any take and a call's mic, and keeps the mic closed until it's switched back on.
+    func setMicOff(_ on: Bool) {
+        guard on != micOff else { return }
+        micOff = on
+        log("mic \(on ? "off" : "on")")
+        guard on else { return }
+        if phase == .wake { stopWake() }
+        if phase == .armed || phase == .holding || phase == .handsFree { cancel() }
+        liveWanted = false; liveMic.stop()
+        if phase == .idle { stopAudio(close: true) }
+    }
+
     // ---------- wake word ----------
 
     func setWake(_ on: Bool) {
@@ -1138,7 +1156,7 @@ final class Voice {
 
     // Never asks for permission: wake listening starts only once talking has been allowed.
     private func wakeAllowed(_ now: Double) -> Bool {
-        wakeOn && !wakeHold && !dryRun && !(liveMode && liveWanted) && now >= wakeCooldownUntil && now >= wakeRetryAt && authorized(wake: true)
+        !micOff && wakeOn && !wakeHold && !dryRun && !(liveMode && liveWanted) && now >= wakeCooldownUntil && now >= wakeRetryAt && authorized(wake: true)
     }
 
     private func startWake(_ now: Double) {
@@ -1364,7 +1382,8 @@ final class Voice {
     private func stopAudio(close: Bool = false) {
         OutputMute.end()
         feed.set(nil)
-        if !close, wakeOn, LiveTest.url == nil, let eng = engine, eng.isRunning, engineDevice == InputDevice.forListening() { return }
+        // Kept open between takes for the wake word, but never while the mic is off (a take finishing as it's switched off).
+        if !close, wakeOn, !micOff, LiveTest.url == nil, let eng = engine, eng.isRunning, engineDevice == InputDevice.forListening() { return }
         LiveTest.sink = nil
         if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
         guard let eng = engine else { return }
@@ -1769,6 +1788,8 @@ Thread.detachNewThread {
         // The listening pill beside the cursor: off while the notch capsule shows it instead.
         case "pill": if let on = msg["on"] as? Bool { DispatchQueue.main.async { voice.wave.off = !on; if !on { voice.wave.hide() } } }
         case "wake": if let on = msg["on"] as? Bool { DispatchQueue.main.async { voice.setWake(on) } }
+        // Mic off: nothing listens until it's switched back on (the talk keys only get a reminder).
+        case "mic_off": let on = msg["on"] as? Bool == true; DispatchQueue.main.async { voice.setMicOff(on) }
         // The name after "Hey" (empty: Jarvis). Only whether it's custom is logged, never the word.
         case "wake_name":
             let word = msg["word"] as? String ?? ""

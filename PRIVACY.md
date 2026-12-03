@@ -56,6 +56,9 @@ Each provider's own privacy policy applies to what is sent to it.
   "Hey Jarvis", and macOS shows its microphone dot the whole time. That audio is turned into text only on your Mac
   (it never starts on a Mac that would need Apple's servers). Nothing is kept or sent anywhere until you say the phrase;
   the log notes only when it heard speech and how close that came to the phrase, never what was said.
+- **Microphone off:** Turn Microphone Off in the Jarvis menu (or the switch on the panel's Listening page) closes the
+  microphone for everything: the wake word, the talk keys, listening after a reply and Live calls. Pressing the talk
+  keys then only gets a reminder that it's off. It stays off, restarts included, until you turn it back on.
 - **Memory sync (off by default):** if you choose a sync folder, Jarvis writes your reminders, commitments and
   remembered facts to `Jarvis Sync/<random id>.json` in it, so your other computer can read them. Everything in that
   folder is encrypted (AES-256-GCM) with a key made from a passphrase you type on each computer; the key is kept in

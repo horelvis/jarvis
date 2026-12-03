@@ -36,9 +36,19 @@ use std::time::{Duration, Instant};
 pub const RATE: u32 = 16_000;
 
 pub fn emit(v: Value) {
+    #[cfg(test)]
+    TEST_OUT.with(|o| o.borrow_mut().push(v.clone()));
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{v}");
     let _ = out.flush();
+}
+
+// Tests read what was emitted (each test runs on its own thread).
+#[cfg(test)]
+thread_local! { static TEST_OUT: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) }; }
+#[cfg(test)]
+fn test_emitted() -> Vec<Value> {
+    TEST_OUT.with(|o| o.borrow().clone())
 }
 
 pub fn log(s: &str) {
@@ -234,6 +244,8 @@ struct Voice {
     ink: ink::Ink,
     // Wake word: on in settings; held off while Jarvis answers and speaks; resting just after a take.
     wake_on: bool,
+    // Mic off ({"cmd":"mic_off"}): nothing opens the mic (wake word, talk keys, listen, toggle) until it's back on.
+    mic_off: bool,
     wake_hold: bool,
     wake: wake::WakeWord,
     wake_cooldown_until: f64,
@@ -284,6 +296,7 @@ impl Voice {
             test_audio,
             ink: ink::Ink::default(),
             wake_on: false,
+            mic_off: false,
             wake_hold: false,
             wake: wake::WakeWord::default(),
             wake_cooldown_until: 0.0,
@@ -358,7 +371,10 @@ impl Voice {
 
         match self.phase {
             Phase::Idle => {
-                if chord && !prev && !self.blocked {
+                if chord && !prev && !self.blocked && self.mic_off {
+                    // Nothing listens: the sidecar says the mic is off and how to turn it back on.
+                    emit(json!({ "type": "mic_off_pressed" }));
+                } else if chord && !prev && !self.blocked {
                     self.arm(now);
                 } else if self.wake_allowed(now) {
                     self.start_wake(now);
@@ -635,6 +651,9 @@ impl Voice {
 
     /// Start listening hands-free without a key press (after an area snap). Ends on a pause or a tap.
     fn listen_now(&mut self, wait: Option<f64>) {
+        if self.mic_off {
+            return log("listen refused: the mic is off");
+        }
         self.stop_wake();
         if self.phase != Phase::Idle {
             return;
@@ -669,6 +688,21 @@ impl Voice {
         self.blocked = true;
     }
 
+    /// Mic off: stops wake listening and any take, and keeps the mic closed until it's switched back on.
+    fn set_mic_off(&mut self, on: bool) {
+        if on == self.mic_off {
+            return;
+        }
+        self.mic_off = on;
+        log(&format!("mic {}", if on { "off" } else { "on" }));
+        if on {
+            self.stop_wake();
+            if matches!(self.phase, Phase::Armed | Phase::Holding | Phase::HandsFree) {
+                self.cancel();
+            }
+        }
+    }
+
     // ---------- wake word ----------
 
     fn set_wake(&mut self, on: bool) {
@@ -698,7 +732,7 @@ impl Voice {
 
     // Never asks for anything: wake listening starts only once the model is there and the mic is allowed.
     fn wake_allowed(&mut self, now: f64) -> bool {
-        if !self.wake_on || self.wake_hold || self.engine.is_none() || now < self.wake_cooldown_until || now < self.wake_retry_at {
+        if self.mic_off || !self.wake_on || self.wake_hold || self.engine.is_none() || now < self.wake_cooldown_until || now < self.wake_retry_at {
             return false;
         }
         if !keys::mic_allowed() {
@@ -834,6 +868,7 @@ impl Voice {
                     self.stop_wake(); // wake listening starts again on the new mic
                 }
                 Some("wake") => self.set_wake(msg.get("on").and_then(Value::as_bool) == Some(true)),
+                Some("mic_off") => self.set_mic_off(msg.get("on").and_then(Value::as_bool) == Some(true)),
                 Some("wake_name") => {
                     let ok = self.wake.set_name(msg.get("word").and_then(Value::as_str));
                     log(if !ok { "wake name refused" } else if self.wake.custom().is_some() { "wake name: custom" } else { "wake name: Jarvis" });
@@ -1185,6 +1220,55 @@ mod tests {
         wake_cmd(&mut v, "wake", false);
         assert_eq!(v.phase, Phase::Idle);
         assert!(v.source.is_none());
+        let _ = std::fs::remove_file(wav);
+    }
+
+    // Mic off ({"cmd":"mic_off"}): nothing opens the mic until it's switched back on.
+    #[test]
+    fn mic_off_closes_the_mic_for_every_way_of_listening() {
+        let (mut v, _jobs, wav) = voice();
+        wake_cmd(&mut v, "wake", true);
+        v.tick();
+        assert_eq!(v.phase, Phase::Wake);
+        wake_cmd(&mut v, "mic_off", true);
+        assert_eq!(v.phase, Phase::Idle, "wake listening stops");
+        assert!(v.source.is_none(), "and the mic closes");
+        v.tick();
+        assert_eq!(v.phase, Phase::Idle, "the wake word doesn't start again");
+        assert!(v.source.is_none());
+        v.handle(Ev::Cmd(json!({ "cmd": "listen" })));
+        assert_eq!(v.phase, Phase::Idle, "a listen request is refused");
+        v.handle(Ev::Cmd(json!({ "cmd": "toggle" })));
+        assert_eq!(v.phase, Phase::Idle, "so is `jarvis --talk`");
+        assert!(v.source.is_none());
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn the_talk_chord_with_the_mic_off_only_reminds() {
+        let (mut v, _jobs, wav) = voice();
+        wake_cmd(&mut v, "mic_off", true);
+        let before = test_emitted().len();
+        let now = v.now();
+        v.tick_keys(now, keys::Held { mods: v.chord, altgr: false });
+        assert_eq!(v.phase, Phase::Idle, "no take starts");
+        assert!(v.source.is_none(), "the mic stays closed");
+        let out = test_emitted();
+        assert_eq!(out[before..].iter().filter(|m| m["type"] == "mic_off_pressed").count(), 1, "the sidecar is told once per press");
+        v.tick_keys(now + 0.1, keys::Held { mods: v.chord, altgr: false });
+        assert_eq!(test_emitted()[before..].iter().filter(|m| m["type"] == "mic_off_pressed").count(), 1, "holding the keys doesn't repeat it");
+        let _ = std::fs::remove_file(wav);
+    }
+
+    #[test]
+    fn the_mic_back_on_listens_again() {
+        let (mut v, _jobs, wav) = voice();
+        wake_cmd(&mut v, "mic_off", true);
+        wake_cmd(&mut v, "mic_off", false);
+        let now = v.now();
+        v.tick_keys(now, keys::Held { mods: v.chord, altgr: false });
+        assert_eq!(v.phase, Phase::Armed, "the talk keys start a take again");
+        assert!(v.source.is_some());
         let _ = std::fs::remove_file(wav);
     }
 

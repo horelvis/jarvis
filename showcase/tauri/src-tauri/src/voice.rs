@@ -249,7 +249,8 @@ pub(crate) fn set_esc(app: &AppHandle, label: &str, on: bool) {
 /// `live_open` (the highlight keys held in Live: open the call so it listens), `live_cancel` (that hold was a shortcut:
 /// hang up the call it opened), `live_look` (a circle drawn with the
 /// highlight keys in Live, with the circled area) and `highlight` (a Classic circle with no words yet, with its area)
-/// pass as is; and `sleep` (the Mac is going to sleep) becomes `system_sleep`.
+/// pass as is, as does `mic_off_pressed` (the talk keys pressed while the mic is off: the sidecar says so); and
+/// `sleep` (the Mac is going to sleep) becomes `system_sleep`.
 fn live_line(msg: &Value) -> Option<Value> {
     match msg.get("type").and_then(Value::as_str) {
         Some("pcm") => Some(json!({ "type": "live_pcm", "data": msg.get("data") })),
@@ -263,6 +264,8 @@ fn live_line(msg: &Value) -> Option<Value> {
         Some("live_look") => Some(json!({ "type": "live_look", "area": msg.get("area") })),
         // Classic: a circle with nothing said yet; the sidecar listens for the question about it.
         Some("highlight") => Some(json!({ "type": "highlight", "area": msg.get("area") })),
+        // The talk keys pressed while the mic is off: nothing listened, the sidecar says how to turn it back on.
+        Some("mic_off_pressed") => Some(json!({ "type": "mic_off_pressed" })),
         // The Mac is going to sleep: the sidecar hangs up an open Live call.
         Some("sleep") => Some(json!({ "type": "system_sleep" })),
         _ => None,
@@ -354,6 +357,11 @@ mod tests {
     #[test]
     fn sleep_goes_to_the_sidecar_as_system_sleep() {
         assert_eq!(live_line(&json!({ "type": "sleep" })), Some(json!({ "type": "system_sleep" })));
+    }
+
+    #[test]
+    fn the_talk_keys_pressed_with_the_mic_off_go_to_the_sidecar() {
+        assert_eq!(live_line(&json!({ "type": "mic_off_pressed" })), Some(json!({ "type": "mic_off_pressed" })));
     }
 
     #[test]
