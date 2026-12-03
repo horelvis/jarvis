@@ -232,5 +232,14 @@ assert.deepEqual((await osLanguages({ platform: 'linux', env: { LANGUAGE: ' es :
     const missing = [...new Set([...src(f).matchAll(lit)].map((m) => m[2].replace(/\\(['"`\\])/g, '$1')))].filter((k) => !Object.hasOwn(CATALOGS.es, k));
     assert.deepEqual(missing, [], `${f}: t() strings with no Spanish translation`);
   }
+  // And the static text the pages' HTML marks data-t (and its data-t-* attributes).
+  for (const f of ['../../../panel/index.html', '../../../onboarding/index.html']) {
+    const html = src(f), keys = new Set();
+    const unescape = (x) => x.trim().replace(/&amp;/g, '&').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"');
+    for (const m of html.matchAll(/<(\w+)[^>]*\bdata-t(?:=""|\b)(?![-\w])[^>]*>([^<]+)</g)) keys.add(unescape(m[2]));
+    for (const m of html.matchAll(/\b(?:placeholder|aria-label|title)="([^"]+)"[^>]*\bdata-t-(?:placeholder|aria-label|title)\b|\bdata-t-(?:placeholder|aria-label|title)\b[^>]*\b(?:placeholder|aria-label|title)="([^"]+)"/g)) keys.add(unescape(m[1] ?? m[2]));
+    const missing = [...keys].filter((k) => !Object.hasOwn(CATALOGS.es, k));
+    assert.deepEqual(missing, [], `${f}: data-t text with no Spanish translation`);
+  }
 }
 console.log('i18n tests: passed');
