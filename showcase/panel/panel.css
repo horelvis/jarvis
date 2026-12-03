@@ -109,7 +109,8 @@ html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 25
 :root { --side: 156px; }
 .side {
   display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px 10px; padding: 10px 8px; overflow-y: auto;
-  border-radius: 20px; background: var(--glass);
+  /* A thicker smoke than the cards: the menu reads over a busy window behind (a text editor, a web page). */
+  border-radius: 20px; background: radial-gradient(140% 90% at 20% 0%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 55%), rgba(14, 16, 20, 0.6);
   box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.36), inset -1px -1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 .nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
