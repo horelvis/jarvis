@@ -373,10 +373,30 @@
   }
 
   // ---------------------------------------------------------------- Home
+  // Home's status cards (the approved canvas): the model and the voice, each opening its page, and a warning only when
+  // something needs you, with its action.
+  function statusCards() {
+    const m = state.model, u = state.update, v = state.voice;
+    const card = (k, label, value, sub, onclick) => el('button', { className: 'px card', type: 'button', 'data-k': k, on: { click: onclick } },
+      el('span', { className: 'card-label', textContent: label }), el('span', { className: 'card-value', textContent: value }), sub ? el('span', { className: 'card-sub', textContent: sub }) : null);
+    const live = state.voiceMode === 'live';
+    const provider = (state.liveProviders ?? []).find((p) => p.id === state.liveProvider)?.label ?? state.liveProvider;
+    const warn = !m ? [t('Not signed in'), t('Sign in'), () => show('model', true)]
+      : u?.available && !u.installing ? [t('Update {version} is ready', { version: u.available }), t('Update to {version}', { version: u.available }), () => act('install_update')]
+      : v?.download && v.download.status !== 'downloading' ? [t('The voice needs a download'), t('Download ({size})', { size: v.download.size }), () => act('voicedl')]
+      : null;
+    return el('div', { className: 'cards' },
+      card('card-model', t('Model'), m ? m.name : t('Not signed in'), m ? m.providerLabel : t('Sign in on the Model page'), () => show('model', true)),
+      card('card-voice', t('Voice'), live ? t('Live · {provider}', { provider }) : state.replies === 'voice' ? t('Spoken replies') : t('Text replies'), live ? t('Live call') : t('Classic'), () => show('speaking', true)),
+      warn ? el('div', { className: 'px card warn', 'data-k': 'card-warn', role: 'status' },
+        el('span', { className: 'card-label', textContent: t('Needs you') }), el('span', { className: 'card-value', textContent: warn[0] }),
+        link(warn[1], warn[2], { k: 'card-warn-act' })) : null);
+  }
   function home() {
     const u = state.update;
     const mac = state.os === 'mac';
     return [
+      statusCards(),
       el('div', { className: 'group' },
         el('h2', { className: 'sr-only', textContent: t('Actions') }),
         el('div', { className: 'actions' },

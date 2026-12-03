@@ -442,5 +442,12 @@
   "Use": "Uso",
   "Character": "Personaje",
   "System": "Sistema",
-  "Interface language: {lang}": "Idioma de la interfaz: {lang}"
+  "Interface language: {lang}": "Idioma de la interfaz: {lang}",
+  "Live · {provider}": "Live · {provider}",
+  "Text replies": "Respuestas por texto",
+  "Live call": "Llamada en directo",
+  "Classic": "Classic",
+  "Needs you": "Te necesita",
+  "Update {version} is ready": "La versión {version} está lista",
+  "The voice needs a download": "La voz necesita una descarga"
 }
