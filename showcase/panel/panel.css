@@ -26,7 +26,7 @@ html, body { height: 100%; background: transparent; }
   transform-origin: 50% 0;
 }
 /* Over the native material (macOS, Windows): only a light tint and the rim; the desktop shows through, blurred. */
-html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 55%), rgba(14, 16, 20, 0.22); }
+html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 55%), var(--tint); }
 /* Above the icon (a taskbar at the bottom): it opens from its bottom edge. */
 .frame.from-bottom { transform-origin: 50% 100%; }
 
