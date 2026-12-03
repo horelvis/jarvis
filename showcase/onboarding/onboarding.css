@@ -124,7 +124,11 @@ html.glass body { background: radial-gradient(520px 420px at 150px 330px, rgba(4
 }
 
 /* ---------- progress: capsule bars, the only step indicator ---------- */
-.top { display: flex; align-items: center; margin-bottom: 22px; }
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 22px; }
+/* The language picker beside the progress bars (welcome step): a capsule with its label and a select inside. */
+.lang-pick { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; padding: 3px 3px 3px 12px; --r: var(--pill); --fill: var(--chip); font-size: 12px; color: var(--ink-2); }
+.lang-pick[hidden] { display: none; }
+.lang-pick select { flex: none; padding: 5px 28px 5px 10px; border-radius: var(--pill); background-color: rgba(0, 0, 0, 0.25); font-size: 12px; }
 .progress { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .progress li { width: 24px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.2); transition: background-color .3s var(--ease), box-shadow .3s var(--ease); }
 .progress li.done { background: rgba(120, 255, 226, 0.55); }
