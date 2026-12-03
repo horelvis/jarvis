@@ -55,9 +55,9 @@
   --mono: "Martian Mono", "Jarvis Arabic", ui-monospace, "SF Mono", Menlo, monospace;
   --text: "Jarvis Arabic", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   /* The materials. A big surface (the guide's card, the panel) is the thickest; chips and buttons are lighter. */
-  --glass: radial-gradient(140% 90% at 20% 0%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0) 60%), rgba(22, 26, 30, 0.46);
-  /* The smoke over the native material: dark enough to read on a light desktop, light enough to see through. */
-  --tint: rgba(12, 14, 18, 0.58);
+  --glass: radial-gradient(140% 90% at 20% 0%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 38%, rgba(255, 255, 255, 0) 60%), rgba(22, 26, 30, 0.32);
+  /* A light smoke over the native Liquid Glass (clear style), as in the design: the desktop still shows through. */
+  --tint: rgba(12, 14, 18, 0.3);
   --chip: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
   --on-fill: linear-gradient(180deg, rgba(150, 255, 235, 0.32), rgba(90, 220, 200, 0.15));
   --on-bc: rgba(170, 255, 240, 0.6);

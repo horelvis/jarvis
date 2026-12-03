@@ -738,6 +738,66 @@ fn glass_effects(radius: f64) -> tauri::utils::config::WindowEffectsConfig {
     use tauri::window::{Effect, EffectState, EffectsBuilder};
     EffectsBuilder::new().effect(Effect::HudWindow).state(EffectState::Active).radius(radius).build()
 }
+/// macOS 26 and later: Apple's own Liquid Glass (NSGlassEffectView, its clear style) behind the page, as in the
+/// design; the HUD material above is only for older macOS, where there's no Liquid Glass.
+#[cfg(target_os = "macos")]
+fn liquid_glass_available() -> bool {
+    objc2::runtime::AnyClass::get(c"NSGlassEffectView").is_some()
+}
+
+/// Puts a Liquid Glass view under the page (the webview is transparent, so it shows through), filling the window and
+/// following its size, its corners cut to `radius`.
+#[cfg(target_os = "macos")]
+fn add_liquid_glass(w: &WebviewWindow, radius: f64) {
+    let Ok(p) = w.ns_window() else { return };
+    let p = p as usize;
+    let _ = w.run_on_main_thread(move || unsafe {
+        use objc2::encode::{Encode, Encoding};
+        use objc2::msg_send;
+        use objc2::runtime::{AnyClass, AnyObject};
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Point(f64, f64);
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Size(f64, f64);
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Rect(Point, Size);
+        unsafe impl Encode for Point {
+            const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+        }
+        unsafe impl Encode for Size {
+            const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
+        }
+        unsafe impl Encode for Rect {
+            const ENCODING: Encoding = Encoding::Struct("CGRect", &[Point::ENCODING, Size::ENCODING]);
+        }
+        const WIDTH_SIZABLE: usize = 2;
+        const HEIGHT_SIZABLE: usize = 16;
+        const STYLE_CLEAR: isize = 1;
+        const BELOW: isize = -1;
+        let Some(cls) = AnyClass::get(c"NSGlassEffectView") else { return };
+        let win = p as *mut AnyObject;
+        let content: *mut AnyObject = msg_send![win, contentView];
+        if content.is_null() {
+            return;
+        }
+        let bounds: Rect = msg_send![content, bounds];
+        let glass: *mut AnyObject = msg_send![cls, alloc];
+        let glass: *mut AnyObject = msg_send![glass, initWithFrame: bounds];
+        if glass.is_null() {
+            return;
+        }
+        let _: () = msg_send![glass, setAutoresizingMask: WIDTH_SIZABLE | HEIGHT_SIZABLE];
+        let _: () = msg_send![glass, setCornerRadius: radius];
+        let _: () = msg_send![glass, setStyle: STYLE_CLEAR];
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let _: () = msg_send![content, addSubview: glass, positioned: BELOW, relativeTo: nil];
+        let _: () = msg_send![glass, release]; // the content view keeps it
+    });
+}
+
 /// The query a page with native glass behind it is opened with.
 const GLASS_QUERY: &str = if cfg!(target_os = "macos") { "glass=1" } else { "" };
 
@@ -841,7 +901,7 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                 .transparent(true)
                 .visible(false);
             #[cfg(target_os = "macos")]
-            let b = b.effects(glass_effects(PANEL_RADIUS));
+            let b = if liquid_glass_available() { b } else { b.effects(glass_effects(PANEL_RADIUS)) };
             // macOS draws the shadow from the rounded material (the whole window fades, so it doesn't trail);
             // elsewhere a shadow would be a rectangle around the corners.
             let b = b.shadow(cfg!(target_os = "macos"));
@@ -849,6 +909,10 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
                 Ok(w) => {
                     #[cfg(target_os = "macos")]
                     over_fullscreen(&w);
+                    #[cfg(target_os = "macos")]
+                    if liquid_glass_available() {
+                        add_liquid_glass(&w, PANEL_RADIUS);
+                    }
                     let app2 = app.clone();
                     w.on_window_event(move |e| {
                         if let tauri::WindowEvent::Focused(false) = e {
@@ -1002,7 +1066,10 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
     // The native glass material behind the page on macOS; elsewhere an opaque smoked background.
     #[cfg(target_os = "macos")]
     {
-        b = b.transparent(true).effects(glass_effects(0.0));
+        b = b.transparent(true);
+        if !liquid_glass_available() {
+            b = b.effects(glass_effects(0.0));
+        }
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1014,6 +1081,10 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
     }
     match b.build() {
         Ok(w) => {
+            #[cfg(target_os = "macos")]
+            if liquid_glass_available() {
+                add_liquid_glass(&w, 0.0);
+            }
             ONBOARDING.store(true, Ordering::Relaxed);
             let app2 = app.clone();
             w.on_window_event(move |e| {

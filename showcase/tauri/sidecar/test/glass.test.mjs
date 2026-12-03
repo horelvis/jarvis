@@ -44,8 +44,13 @@ const rs = read('tauri/src-tauri/src/main.rs');
 assert.match(rs, /const GLASS_QUERY: &str = if cfg!\(target_os = "macos"\) \{ "glass=1" \} else \{ "" \};/, 'glass=1 only on macOS, the one place the material is always there and rounded');
 assert.match(rs, /format!\("panel\/index\.html\?\{GLASS_QUERY\}"\)/, 'the panel is opened with it');
 assert.match(rs, /\[if chat \{ "mode=chat" \} else \{ "" \}, GLASS_QUERY\]/, 'the guide too, beside mode=chat');
-assert.match(rs, /\.effects\(glass_effects\(PANEL_RADIUS\)\)/, 'the panel gets the material');
-assert.match(rs, /b\.transparent\(true\)\.effects\(glass_effects\(0\.0\)\)/, 'the guide gets the material');
+// macOS 26+: Apple's Liquid Glass (NSGlassEffectView, clear style) under the page; the HUD material only without it.
+assert.match(rs, /AnyClass::get\(c"NSGlassEffectView"\)\.is_some\(\)/, 'Liquid Glass when the system has it');
+assert.match(rs, /let _: \(\) = msg_send!\[glass, setStyle: STYLE_CLEAR\];/, 'its clear style, as in the design');
+assert.match(rs, /if liquid_glass_available\(\) \{ b \} else \{ b\.effects\(glass_effects\(PANEL_RADIUS\)\) \}/, 'the panel: Liquid Glass, else the HUD material');
+assert.match(rs, /if liquid_glass_available\(\) \{\s*add_liquid_glass\(&w, PANEL_RADIUS\);/, 'the panel gets Liquid Glass cut to its corner');
+assert.match(rs, /b = b\.transparent\(true\);\s*if !liquid_glass_available\(\) \{\s*b = b\.effects\(glass_effects\(0\.0\)\);/, 'the guide: the HUD material only without Liquid Glass');
+assert.match(rs, /if liquid_glass_available\(\) \{\s*add_liquid_glass\(&w, 0\.0\);/, 'the guide gets Liquid Glass');
 
 // The material's corner is the frame's: a different radius would show a blurred sliver outside the rounded frame.
 const radius = Number(/const PANEL_RADIUS: f64 = ([\d.]+);/.exec(rs)?.[1]);
