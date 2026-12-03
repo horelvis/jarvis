@@ -264,7 +264,11 @@ const exists = (p) => fs.promises.stat(p).then(() => true, () => false);
  * config: { model() → what to run on, creds(model) → { apiKey, accountId }, allowActions(), image() → this request's
  * snap or null, open(path), reveal(path) }, safety: { checkRead, checkWrite, checkOpen } from safety.mjs, home.
  */
-export function createAgents({ fork, ui, config, root, userName = 'The user', runner, safety, home = os.homedir(), log = () => {}, now = () => Date.now() }) {
+// How long ask_agent waits for an agent's answer inside the reply (the user chose 2 minutes): past it the agent keeps
+// working and its answer comes later through the news desk. Jarvis is busy while it waits; talking or Esc ends the wait.
+export const ASK_WAIT_MS = 120_000;
+
+export function createAgents({ fork, ui, config, root, userName = 'The user', runner, safety, home = os.homedir(), log = () => {}, now = () => Date.now(), askWaitMs = ASK_WAIT_MS }) {
   const dirOf = path.join(root, 'Agents'), launchAt = now();
   const agents = new Map(), procs = new Map();
   const running = () => [...agents.values()].filter((a) => a.state === 'working' || a.state === 'waiting');
@@ -420,6 +424,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       if (a.state === 'working') { a.workMs += now() - a.workFrom; a.workFrom = null; }
       a.state = 'waiting'; a.told = false; a.ask = { id: m.id, question: one(m.question, 300) };
       tell('ask', a); saveState(a);
+      settle(a, 'waiting'); // an ask_agent waiting on it stops here: the user's yes can't come while Jarvis is busy
     } else if (m.t === 'ask_cancel') { if (a.ask?.id === m.id) resume(a); }
     else if (m.t === 'creds') {
       Promise.resolve().then(() => config.creds(a.model)).then((c) => ({ apiKey: c?.accessToken ?? c?.apiKey, accountId: c?.accountId }), (e) => ({ error: String(e?.message ?? e) }))
@@ -447,6 +452,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     if (a.state === 'done' && a.deliverTo) await deliver(a);
     await record(a);
     tell(a.state === 'done' ? 'done' : a.state === 'failed' ? 'fail' : 'gone', a);
+    settle(a, a.state);
     log('agent_end', { id: a.id, state: a.state, reason: a.reason ?? null, turns: a.turns, in: a.tokens.in, out: a.tokens.out, ms: a.workMs });
   }
   // A copy of each file it made goes where they asked; nothing there is overwritten.
@@ -538,6 +544,38 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     return true;
   }
 
+  // ask_agent's waits: agent id → the waits to end when it finishes or stops to ask (see waitFor).
+  const waits = new Map();
+  function settle(a, why) {
+    const set = waits.get(a.id);
+    if (!set) return;
+    waits.delete(a.id);
+    for (const end of set) end(why);
+  }
+  /** Waits until the agent finishes ('done' | 'failed' | 'stopped'), stops to ask for a yes ('waiting'), ms pass
+   * ('timeout') or the turn is stopped ('aborted'). The agent itself is never touched. */
+  function waitFor(id, { ms = askWaitMs, signal } = {}) {
+    const a = agents.get(String(id));
+    if (!a) return Promise.resolve('gone');
+    if (a.state === 'done' || a.state === 'failed' || a.state === 'stopped' || a.state === 'waiting') return Promise.resolve(a.state);
+    return new Promise((resolve) => {
+      let timer = null;
+      const end = (why) => {
+        clearTimeout(timer); signal?.removeEventListener?.('abort', onAbort);
+        waits.get(a.id)?.delete(end);
+        resolve(why);
+      };
+      const onAbort = () => end('aborted');
+      if (signal?.aborted) return resolve('aborted');
+      if (!waits.has(a.id)) waits.set(a.id, new Set());
+      waits.get(a.id).add(end);
+      timer = setTimeout(() => end('timeout'), ms); // not unref'd: a reply is waiting on it
+      signal?.addEventListener?.('abort', onAbort, { once: true });
+    });
+  }
+  const told = (a) => { if (a.told === false) { a.told = true; saveState(a); } };
+  const waitWords = () => (askWaitMs % 60_000 === 0 ? `${askWaitMs / 60_000} minute${askWaitMs === 60_000 ? '' : 's'}` : `${Math.round(askWaitMs / 1000)} seconds`);
+
   async function steer(id, message) {
     const a = agents.get(String(id)), p = procs.get(String(id));
     if (!a) throw new Error(`No agent ${id}. The ids are in the Agents part of the live state.`);
@@ -575,6 +613,33 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       },
     },
     {
+      name: 'ask_agent',
+      description: `Ask a background agent something and wait for its answer, to use in this same reply: for a question that needs digging (a lookup on the web, a comparison, a check across several sources) but should come back to ${userName} now, not later. It waits up to ${waitWords()}; when the answer comes it is this tool's result, so you tell ${userName} in your own words. If it takes longer, it keeps working and its answer comes to them later on its own. Not for something to make (use send_agent with returns files), long work, anything on the screen, or when they asked for it in the background (send_agent). type: researcher (the usual), organizer or operator, as for send_agent; subagent, model and inputs as for send_agent. title: 2 to 5 words. brief: everything it needs, complete, because it sees none of this conversation, and the exact question to answer.`,
+      parameters: z.object({
+        type: z.enum(AGENT_TYPES).optional(), subagent: z.string().max(40).optional(), title: z.string().min(1).max(60), brief: z.string().min(1).max(8000),
+        inputs: z.array(z.string().max(500)).max(10).optional(), model: z.string().max(80).optional(),
+      }),
+      timeoutMs: askWaitMs + 30_000,
+      execute: async (args, ctx) => {
+        let a;
+        try { a = await start({ ...args, type: args.type ?? 'researcher', returns: 'answer' }); }
+        catch (e) { throw new Error(`${e.message} The launch failed, so there is no agent: say plainly that the handoff didn't start and why, in one short sentence, and answer yourself if you can.`); }
+        const why = await waitFor(a.id, { ms: askWaitMs, signal: ctx?.signal });
+        const b = agents.get(a.id) ?? a, name = `${b.id} "${b.title}"`;
+        if (why === 'done') {
+          told(b);
+          const r = b.result ?? {};
+          return `${name} answered:\n${r.report || r.outcome || '(no report)'}\nUse it in your reply to ${userName}, in your own words. It counts as told: it won't be announced again.`;
+        }
+        if (why === 'failed') { told(b); return `${name} didn't finish: ${b.reason ?? 'it stopped with an error'}. Tell ${userName} plainly, and answer yourself if you can.`; }
+        if (why === 'stopped' || why === 'gone') return `${name} was stopped before it answered. Tell ${userName}, and answer yourself if you can.`;
+        // The reply asks it, so it counts as told: the news desk doesn't ask it a second time (its row still shows it).
+        if (why === 'waiting') told(b);
+        if (why === 'waiting') return `${name} is waiting for ${userName}'s yes before it can go on: "${b.ask?.question ?? ''}". Ask them (its row in the corner asks too; answer_agent passes their answer on). Its answer comes to them later, on its own.`;
+        return `${name} is still working: it's taking longer than ${waitWords()}. Tell ${userName} its answer comes to them on its own when it's done; don't wait for it or call it again.`;
+      },
+    },
+    {
       name: 'tell_agent', description: 'Give an agent more instructions ("make the logo bigger"). A working one takes them on board; a finished one carries on in the same folder.',
       parameters: z.object({ id: z.string().max(12), message: z.string().min(1).max(2000) }),
       execute: async ({ id, message }) => steer(id, message),
@@ -597,7 +662,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   ];
 
   return {
-    tools, loaded, check, stop, answer, openFile, openFolder, dismiss, remove, steer, report,
+    tools, loaded, check, stop, answer, openFile, openFolder, dismiss, remove, steer, report, waitFor,
     start, panelList: () => panelAgents([...agents.values()]), get: (id) => agents.get(String(id)), list: () => [...agents.values()],
     running: () => running().length,
     news: () => agentNews([...agents.values()], { launchAt }),
