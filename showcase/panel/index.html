@@ -34,6 +34,8 @@
   <!-- One page per concern, in three groups: using it (what's going on, what it remembers, what it can do), the
        character (how it looks, speaks and listens), and the system (model, keys, general settings). -->
   <nav class="side" aria-label="Panel" data-t-aria-label>
+    <!-- Settings search: any setting on any page or tab, by its name or hint. -->
+    <label class="px field side-find"><input type="search" id="find-settings" placeholder="Search settings" aria-label="Search settings" data-t-placeholder data-t-aria-label autocomplete="off" spellcheck="false"></label>
     <ul class="nav">
       <li class="ngroup"><span data-t>Use</span></li>
       <li><button class="px navi" type="button" id="nav-home" data-page="home" aria-controls="pane-home" aria-current="page">Home<span class="dot" aria-hidden="true"></span></button></li>

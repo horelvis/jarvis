@@ -114,13 +114,24 @@ html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 25
   box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.36), inset -1px -1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 .nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+/* The settings search at the top of the side menu, and its results in the page's place. */
+.side-find { flex: none; --r: var(--pill); margin-bottom: 4px; }
+.side-find input { padding: 6px 12px; font-size: var(--t-small); }
+.found-row { appearance: none; border: 0; background: none; cursor: pointer; width: 100%; display: grid; gap: 1px; padding: 8px 10px; border-radius: 12px; text-align: start; color: var(--ink); font: inherit; }
+.found-row:hover, .found-row:focus-visible { background: rgba(255, 255, 255, 0.08); outline: none; }
+.found-label { font-size: var(--t-body); font-weight: 600; }
+.found-row small { font-size: var(--t-small); color: var(--ink-3); }
+/* A setting opened from the search: lit for a moment. */
+.setting.found, .group.found { animation: found 1.6s var(--ease); border-radius: 10px; }
+@keyframes found { 0%, 40% { background: rgba(120, 255, 226, 0.16); box-shadow: 0 0 0 6px rgba(120, 255, 226, 0.16); } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
+@media (prefers-reduced-motion: reduce) { .setting.found, .group.found { animation: none; background: rgba(120, 255, 226, 0.12); } }
 /* A group's heading in the side menu (Use, Character, System): small caps, quiet, not a page. */
 .ngroup { padding: 10px 12px 3px; font: 600 10.5px/1.2 var(--text); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
 .ngroup:first-child { padding-top: 2px; }
 /* A page link: a capsule, quiet until it's hovered or current; the current one is teal-lit glass. */
 .navi {
   appearance: none; border: 0; cursor: pointer; width: 100%;
-  display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 6px 12px; text-align: start;
+  display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 5px 12px; text-align: start;
   font: 500 var(--t-body)/1.25 var(--text); color: var(--ink-2); white-space: nowrap;
   --r: var(--pill); --bc: transparent; --fill: transparent; box-shadow: none;
   transition: color 120ms var(--ease), background-color 120ms var(--ease);

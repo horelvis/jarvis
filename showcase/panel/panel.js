@@ -1348,6 +1348,72 @@
     if (changed) { t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
     if (focus) t.focus();
   }
+  // ---------------------------------------------------------------- settings search
+  // Every setting's name and hint, read from the pages themselves (each drawn off screen, and each of its tabs), so the
+  // index never drifts from what the pages show. Built from the current state each time the search changes.
+  const fold = (x) => String(x ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  function settingsIndex() {
+    const keep = { ...ui.tabs }, out = [];
+    const draw = (page) => el('div', {}, ...PANES[page]().flat().filter(Boolean));
+    for (const page of TABS) {
+      const first = draw(page);
+      const tabs = [...first.querySelectorAll('[role="tab"]')].map((b) => [b.id.replace(/^tab-/, ''), b.textContent]);
+      const drawn = tabs.length ? tabs.map(([id, name]) => { ui.tabs[page] = id; return [id, name, draw(page)]; }) : [[null, null, first]];
+      ui.tabs = { ...keep };
+      for (const [tabId, tabName, box] of drawn) {
+        // A setting row: its name, and its hint.
+        for (const row of box.querySelectorAll('.setting')) {
+          const span = row.querySelector(':scope > span');
+          const label = span ? [...span.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '';
+          if (label) out.push({ page, tab: tabId, tabName, label, hint: span.querySelector('small')?.textContent ?? '', kind: 'setting' });
+        }
+        // A titled group (Interface language, Effort): its title, its description and its choices.
+        for (const g of box.querySelectorAll('.group')) {
+          const h = g.querySelector(':scope > .ghead h2:not(.sr-only)');
+          const label = h ? [...h.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '';
+          if (!label) continue;
+          const picks = [...g.querySelectorAll(':scope > .picks button, :scope > .picks [role="radio"]')].map((b) => b.textContent);
+          out.push({ page, tab: tabId, tabName, label, hint: [g.querySelector(':scope > .ghead p')?.textContent ?? '', ...picks].join(' '), kind: 'group' });
+        }
+      }
+    }
+    return out;
+  }
+  const results = el('section', { className: 'pane', id: 'search-results', hidden: true, 'aria-live': 'polite' });
+  document.querySelector('.body').append(results);
+  const findField = $('find-settings');
+  function settingsSearch() {
+    const q = fold(findField.value.trim());
+    results.hidden = !q;
+    for (const t of TABS) $(`pane-${t}`).hidden = !!q || t !== tab;
+    if (!q) return;
+    const pageName = (page) => navi(page).firstChild?.textContent ?? page;
+    const hits = settingsIndex().filter((x) => fold(`${x.label} ${x.hint} ${pageName(x.page)} ${x.tabName ?? ''}`).includes(q))
+      .sort((a, b) => Number(!fold(a.label).includes(q)) - Number(!fold(b.label).includes(q))).slice(0, 30);
+    results.replaceChildren(el('div', { className: 'group' },
+      el('h2', { className: 'sr-only', textContent: t('Search results') }),
+      hits.length ? el('ul', { className: 'list' }, hits.map((x) => el('li', {},
+        el('button', { className: 'found-row', type: 'button', on: { click: () => openSetting(x) } },
+          el('span', { className: 'found-label', textContent: x.label }),
+          el('small', { textContent: [pageName(x.page), x.tabName].filter(Boolean).join(' › ') })))))
+        : el('p', { className: 'empty', textContent: t('No settings match “{q}”.', { q: findField.value.trim() }) })));
+  }
+  // A result: its page on its tab, the setting centred and lit for a moment.
+  function openSetting(x) {
+    findField.value = ''; results.hidden = true;
+    if (x.tab) ui.tabs[x.page] = x.tab;
+    if (x.page === tab) { for (const t of TABS) $(`pane-${t}`).hidden = t !== tab; render(); } else show(x.page);
+    const row = x.kind === 'group'
+      ? [...$(`pane-${x.page}`).querySelectorAll('.group')].find((g) => g.querySelector(':scope > .ghead h2')?.firstChild?.textContent?.trim() === x.label)
+      : [...$(`pane-${x.page}`).querySelectorAll('.setting')].find((r) => r.querySelector(':scope > span')?.firstChild?.textContent?.trim() === x.label);
+    if (!row) return;
+    row.classList.remove('found'); void row.offsetWidth; row.classList.add('found');
+    row.scrollIntoView?.({ block: 'center', behavior: REDUCED.matches ? 'auto' : 'smooth' });
+    row.querySelector('button, select, input')?.focus({ preventScroll: true });
+  }
+  findField.addEventListener('input', settingsSearch);
+  findField.addEventListener('keydown', (e) => { if (e.key === 'Escape' && findField.value) { e.stopPropagation(); findField.value = ''; settingsSearch(); } });
+
   document.querySelector('.side').addEventListener('animationend', (e) => e.target.classList.remove('ping'));
   for (const t of TABS) navi(t).addEventListener('click', () => show(t));
   // Up and down walk the sidebar (Home and End jump to its ends); Tab goes on into the page.
