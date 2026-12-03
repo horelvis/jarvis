@@ -746,7 +746,8 @@ fn liquid_glass_available() -> bool {
 }
 
 /// Puts a Liquid Glass view under the page (the webview is transparent, so it shows through), filling the window and
-/// following its size, its corners cut to `radius`.
+/// following its size, its corners cut to `radius`. Always its dark look, whatever the Mac's appearance: the page's text
+/// is light, and the light look turns milky white on a light desktop.
 #[cfg(target_os = "macos")]
 fn add_liquid_glass(w: &WebviewWindow, radius: f64) {
     let Ok(p) = w.ns_window() else { return };
@@ -792,6 +793,13 @@ fn add_liquid_glass(w: &WebviewWindow, radius: f64) {
         let _: () = msg_send![glass, setAutoresizingMask: WIDTH_SIZABLE | HEIGHT_SIZABLE];
         let _: () = msg_send![glass, setCornerRadius: radius];
         let _: () = msg_send![glass, setStyle: STYLE_CLEAR];
+        if let (Some(string), Some(appearance)) = (AnyClass::get(c"NSString"), AnyClass::get(c"NSAppearance")) {
+            let name: *mut AnyObject = msg_send![string, stringWithUTF8String: c"NSAppearanceNameDarkAqua".as_ptr()];
+            let dark: *mut AnyObject = msg_send![appearance, appearanceNamed: name];
+            if !dark.is_null() {
+                let _: () = msg_send![glass, setAppearance: dark];
+            }
+        }
         let nil: *mut AnyObject = std::ptr::null_mut();
         let _: () = msg_send![content, addSubview: glass, positioned: BELOW, relativeTo: nil];
         let _: () = msg_send![glass, release]; // the content view keeps it

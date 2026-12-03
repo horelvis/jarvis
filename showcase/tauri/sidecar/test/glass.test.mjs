@@ -47,6 +47,7 @@ assert.match(rs, /\[if chat \{ "mode=chat" \} else \{ "" \}, GLASS_QUERY\]/, 'th
 // macOS 26+: Apple's Liquid Glass (NSGlassEffectView, clear style) under the page; the HUD material only without it.
 assert.match(rs, /AnyClass::get\(c"NSGlassEffectView"\)\.is_some\(\)/, 'Liquid Glass when the system has it');
 assert.match(rs, /let _: \(\) = msg_send!\[glass, setStyle: STYLE_CLEAR\];/, 'its clear style, as in the design');
+assert.match(rs, /stringWithUTF8String: c"NSAppearanceNameDarkAqua"[^]{0,300}msg_send!\[glass, setAppearance: dark\]/, 'always its dark look, for the light text');
 assert.match(rs, /if liquid_glass_available\(\) \{ b \} else \{ b\.effects\(glass_effects\(PANEL_RADIUS\)\) \}/, 'the panel: Liquid Glass, else the HUD material');
 assert.match(rs, /if liquid_glass_available\(\) \{\s*add_liquid_glass\(&w, PANEL_RADIUS\);/, 'the panel gets Liquid Glass cut to its corner');
 assert.match(rs, /b = b\.transparent\(true\);\s*if !liquid_glass_available\(\) \{\s*b = b\.effects\(glass_effects\(0\.0\)\);/, 'the guide: the HUD material only without Liquid Glass');
