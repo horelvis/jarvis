@@ -438,5 +438,9 @@
   "Copied. Paste it into a new custom shortcut.": "Copiado. Pégalo en un atajo personalizado nuevo.",
   "Couldn't copy it. Select the command and copy it instead.": "No se pudo copiar. Selecciona el comando y cópialo tú.",
   "Quit": "Salir",
-  "Panel": "Panel"
+  "Panel": "Panel",
+  "Use": "Uso",
+  "Character": "Personaje",
+  "System": "Sistema",
+  "Interface language: {lang}": "Idioma de la interfaz: {lang}"
 }

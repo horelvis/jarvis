@@ -232,6 +232,10 @@
     // The header names whoever was picked on the Appearance page (its look is also its name).
     $('title').textContent = state.name || 'Jarvis';
     $('ver').textContent = `v${state.version}`;
+    // The language chip: the interface language in use; it opens General, where it's picked.
+    const lang = state.uiLangNow || 'en', chip = $('head-lang');
+    chip.textContent = lang.toUpperCase();
+    chip.setAttribute('aria-label', t('Interface language: {lang}', { lang: (state.uiLangs?.find(([x]) => x === lang) ?? [])[1] ?? lang }));
     updateButton();
     react();
     // The sidebar marks a page that needs you: no account to answer with.
@@ -261,6 +265,7 @@
     if (fresh) freshTimer = setTimeout(() => state && updateButton(), FRESH - (Date.now() - u.result.at) + 50);
   }
   $('head-update').addEventListener('click', () => act(state?.update?.available ? 'install_update' : 'update'));
+  $('head-lang').addEventListener('click', () => show('general', true));
   // Quit asks first: the first press turns it into Confirm for 4 s, the second quits.
   const quitB = $('head-quit');
   let quitTimer = 0;
@@ -1253,7 +1258,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage };
+  const PANES = { home, memory, abilities: abilitiesPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, model: modelPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;

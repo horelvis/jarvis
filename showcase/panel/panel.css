@@ -56,8 +56,12 @@ html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 25
 .list > li.gone { display: none; }
 @keyframes dissolve-out { to { opacity: 0; transform: scale(0.98); } }
 
-/* ---------- header: who, and what it's doing right now ---------- */
-.head { display: flex; align-items: center; gap: 8px; padding: 6px var(--gut) 6px 4px; }
+/* ---------- header: a capsule toolbar floating over the glass — who, what it's doing, updates, language, Quit ---------- */
+.head {
+  display: flex; align-items: center; gap: 6px; margin: 10px 10px 8px; padding: 2px 12px 2px 0;
+  border-radius: 28px; background: var(--chip);
+  box-shadow: var(--spec), inset 0 0 0 1px var(--line), 0 6px 18px rgba(0, 0, 0, 0.18);
+}
 .head-text { min-width: 0; flex: 1; display: grid; }
 /* Jarvis stands on a small LED pad, like the setup guide's. */
 .avatar { flex: none; width: 100px; height: 74px; margin-inline-end: -10px; background: radial-gradient(closest-side, rgba(120, 255, 226, 0.16), transparent) 50% 92% / 70% 22% no-repeat; }
@@ -69,19 +73,22 @@ html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 25
 }
 .saying.on { visibility: visible; animation: dissolve-in 220ms var(--ease) both; }
 .by.quiet { visibility: hidden; }
-.who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.who { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .who h1 {
-  margin: 0; font: 800 22px/1.1 var(--display); letter-spacing: 0.06em; color: #ffffff;
+  margin: 0; flex: none; font: 800 20px/1.1 var(--display); letter-spacing: 0.04em; color: #ffffff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* The version and the one update button beside the name: Check for updates, then Update to x (the one accent
    fill while it's there), then Done. */
 .ver { flex: none; font: 500 var(--t-small)/1.25 var(--text); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-#head-update { flex: none; margin-inline-start: 2px; }
+#head-update { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 2px; } /* shortens before the name does */
 #head-update[hidden] { display: none; }
 .by { margin: 2px 0 0; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); }
 /* Quit, top right: asks first (the .arm Confirm, like Forget). */
 .head-quit { flex: none; margin-inline-start: auto; font-size: var(--t-small); }
+/* The interface language in use (EN, ES); opens General. */
+.lang-chip { flex: none; min-width: 38px; margin-inline-start: auto; letter-spacing: 0.04em; }
+.lang-chip + .head-quit { margin-inline-start: 4px; }
 
 /* ---------- look tiles: each look, live ---------- */
 .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
@@ -105,11 +112,14 @@ html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 25
   border-radius: 20px; background: var(--glass);
   box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.36), inset -1px -1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.22);
 }
-.nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+/* A group's heading in the side menu (Use, Character, System): small caps, quiet, not a page. */
+.ngroup { padding: 10px 12px 3px; font: 600 10.5px/1.2 var(--text); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.ngroup:first-child { padding-top: 2px; }
 /* A page link: a capsule, quiet until it's hovered or current; the current one is teal-lit glass. */
 .navi {
   appearance: none; border: 0; cursor: pointer; width: 100%;
-  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 7px 12px; text-align: start;
+  display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 6px 12px; text-align: start;
   font: 500 var(--t-body)/1.25 var(--text); color: var(--ink-2); white-space: nowrap;
   --r: var(--pill); --bc: transparent; --fill: transparent; box-shadow: none;
   transition: color 120ms var(--ease), background-color 120ms var(--ease);
