@@ -51,4 +51,13 @@ for (const [f, outer, inner] of [['ask-bar.js', '.ab', '.ab-in'], ['agent-panel.
   assert.match(glass, new RegExp(`${esc(inner)} \\{ clip-path: none; border-radius: 19px; background: [^}]*rgba\\(18,22,27,\\.86\\)`), `${f}: smoked glass inside`);
   assert.ok(css.indexOf('@media not (forced-colors: active)') > css.indexOf('clip-path: var(--notch)'), `${f}: after the pixel frame, so it wins`);
 }
+// The listening pill beside the cursor (native Swift, no test target): Apple's Liquid Glass on macOS 26 and later,
+// a capsule, rounded bars that grow smoothly; no pixel frame left.
+const wave = fs.readFileSync(new URL('../../src-tauri/voice/wave.swift', import.meta.url), 'utf8');
+assert.match(wave, /if #available\(macOS 26\.0, \*\) \{\s*let g = NSGlassEffectView\(/, 'wave.swift: Liquid Glass where macOS has it');
+assert.match(wave, /g\.style = \.clear[^]{0,120}g\.appearance = NSAppearance\(named: \.darkAqua\)/, 'its clear style, dark look');
+assert.match(wave, /panel\.contentView = glass \?\? view/, 'the glass holds the bars, else the painted pill');
+assert.match(wave, /CGPath\(roundedRect: r, cornerWidth: r\.height \/ 2/, 'a capsule');
+assert.match(wave, /b\.cornerRadius = Self\.barW \/ 2/, 'rounded bars');
+assert.ok(!/pixelPill|whole 2-pt steps/.test(wave), 'no pixel frame or stepped heights left');
 console.log('overlay glass: rounded cards, smooth tails, round dots, capsule chips ok');
