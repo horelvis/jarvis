@@ -39,4 +39,16 @@ assert.ok(arcs.every((o) => o[5] === 7), 'a thought dot is a circle (radius half
 const c3 = ctx();
 G.chip(c3, 0, 0, 80, G.CHIP_H, 'OK', { filled: true });
 assert.ok(c3.drawn.every(([, p]) => p.ops.filter((o) => o[0] === 'arcTo').every((o) => o[5] === G.CHIP_H / 2)), 'a chip is a capsule');
+// The overlay's HTML pieces (the ask bar, the research card, the agents' home) wear the same glass over their pixel
+// frame: rounded, a specular rim, smoked glass; forced colours keep the plain frame.
+for (const [f, outer, inner] of [['ask-bar.js', '.ab', '.ab-in'], ['agent-panel.js', '.rp', '.rp-in'], ['agent-home.js', '.ah, .ahs', '.ah-in, .ahs-in']]) {
+  const src = fs.readFileSync(new URL(`../../../jarvis/${f}`, import.meta.url), 'utf8');
+  const css = src.slice(src.indexOf('const css = `'), src.indexOf('\n`;', src.indexOf('const css = `')));
+  const glass = css.slice(css.indexOf('@media not (forced-colors: active)'));
+  assert.ok(glass.length > 40, `${f}: a Liquid Glass layer, outside forced colours`);
+  const esc = (q) => q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(glass, new RegExp(`${esc(outer)} \\{ clip-path: none;[^}]*border-radius: 20px;[^}]*linear-gradient\\(135deg, rgba\\(255,255,255,\\.55\\)`), `${f}: rounded, with the specular rim`);
+  assert.match(glass, new RegExp(`${esc(inner)} \\{ clip-path: none; border-radius: 19px; background: [^}]*rgba\\(18,22,27,\\.86\\)`), `${f}: smoked glass inside`);
+  assert.ok(css.indexOf('@media not (forced-colors: active)') > css.indexOf('clip-path: var(--notch)'), `${f}: after the pixel frame, so it wins`);
+}
 console.log('overlay glass: rounded cards, smooth tails, round dots, capsule chips ok');
