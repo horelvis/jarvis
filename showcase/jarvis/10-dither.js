@@ -102,6 +102,28 @@
         }
       };
       const put = (x, y, lvl = 0) => setPx(x, y, PAL[clamp(lvl, 0, L)]);
+      // The characters at twice the resolution (people.js): a 2x2 grid of fine LEDs inside each cell, on 9 tones (the
+      // palette with a step between each pair). Each fine LED is a cushioned dot: its corner subpixel at full tone, the
+      // two beside it at 80% and the far one at 45%, so it keeps an LED's grain without the dimness of a lone subpixel.
+      // Same buffer, mask and dirty box as setPx, so every effect treats them as the cell they sit in.
+      const PAL9 = Array.from({ length: 9 }, (_, i) => {
+        const u = (i / 8) * L, a = PAL[Math.floor(u)], b = PAL[Math.min(L, Math.ceil(u))], f = u - Math.floor(u);
+        return a.map((v, n) => Math.round(v + (b[n] - v) * f));
+      });
+      const putFine = (fx, fy, lvl = 0) => {
+        const gx = fx >> 1, gy = fy >> 1, l = clamp(lvl, 0, 8);
+        if (K !== 4) return put(gx, gy, Math.round((l / 8) * L));
+        if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) return;
+        let c = PAL9[l];
+        if (mask) { const r = mask(gx, gy); if (!r) return; if (r === 2) c = PAL[L]; }
+        if (gx < dx0) dx0 = gx; if (gx > dx1) dx1 = gx; if (gy < dy0) dy0 = gy; if (gy > dy1) dy1 = gy;
+        const sx = gx * K + (fx & 1) * 2, sy = gy * K + (fy & 1) * 2;
+        for (let j = 0; j < 2; j++) for (let k = 0; k < 2; k++) {
+          const i = ((sy + j) * IW + sx + k) * 4;
+          const f = j === 0 && k === 0 ? 1 : j === 1 && k === 1 ? 0.45 : 0.8;
+          d[i] = c[0] * f; d[i + 1] = c[1] * f; d[i + 2] = c[2] * f; d[i + 3] = 255;
+        }
+      };
       // JARVIS draws points that overlap; the brightest one in each cell wins, then they're written once.
       const jbuf = new Map();
       const jput = (x, y, l) => {
@@ -510,7 +532,8 @@
         }
         // The globe's points overlap (the brightest wins); a character is drawn in layers (the last one wins).
         if (look !== 'jarvis') {
-          const k = { put, L, th };
+          // fine: false (the panel's tiles, drawn at half scale, where a fine LED would be half a pixel) keeps them 1x.
+          const k = { put, fine: o.fine === false ? null : putFine, L, th };
           if (form === 'cursor') J.cursor(k, Math.round(bx / P), Math.round(by / P), Math.round(bx / P) - AX, Math.round(by / P) - AY, jst);
           else J.body(k, bx / P, by / P, R / P, jst);
           return;
