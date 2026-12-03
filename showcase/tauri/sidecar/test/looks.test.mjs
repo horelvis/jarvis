@@ -7,14 +7,14 @@ import { DEFAULT_VOICE } from '../fish.mjs';
 const src = (p) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
 const side = src('../sidekick.mjs'), guide = src('../../../onboarding/onboarding.js');
 const looks = [...side.slice(side.indexOf('const LOOKS = ['), side.indexOf('];', side.indexOf('const LOOKS = ['))).matchAll(/\['(\w+)', '([^']+)', (DEFAULT_VOICE|'(\w+)')\]/g)];
+// The robots (full-colour PNG pictures) are gone too: they didn't fit the pixel-and-glass look.
 const ROBOTS = ['max', 'luna', 'victor', 'elena', 'leo', 'ada', 'marco', 'nova', 'bruno', 'aria'];
-assert.deepEqual(looks.map((m) => m[1]), ['jarvis', 'glayos', 'ultren', 'sarah', 'adrian', 'rita', ...ROBOTS], 'JARVIS first (the default), the robots last; the old blob and Anime Girl are gone');
+assert.deepEqual(looks.map((m) => m[1]), ['jarvis', 'glayos', 'ultren', 'sarah', 'adrian', 'rita'], 'JARVIS first (the default), then the pixel people; the old blob, Anime Girl and the robots are gone');
 const voices = Object.fromEntries(looks.map((m) => [m[1], m[4] ?? null]));
 assert.equal(DEFAULT_VOICE, '2680da81de8348a68e1f4dbaa79272f1');
 assert.equal(voices.jarvis, 'e13fa398a7f445a685316a3de6089ce7');
 // Regression: the old blob spoke with JARVIS's voice (the default was JARVIS's ID).
-assert.equal(new Set([DEFAULT_VOICE, ...Object.values(voices).filter(Boolean)]).size, 7, 'every look has its own voice (the robots borrow the people\'s)');
-for (const id of ROBOTS) assert.ok([voices.adrian, voices.sarah, voices.rita].includes(voices[id]), `${id} speaks in one of the people's Fish voices`);
+assert.equal(new Set([DEFAULT_VOICE, ...Object.values(voices).filter(Boolean)]).size, 7, 'every look has its own voice');
 assert.ok(!/config\.fishVoice/.test(side), 'a saved fishVoice (the old JARVIS default) is never used');
 assert.equal(voices.sarah, '933563129e564b19a115bedd57b7406a');
 assert.equal(voices.adrian, 'bf322df2096a46f18c579d0baa36f41d');
@@ -60,52 +60,26 @@ for (const who of ['sarah', 'adrian', 'rita', 'ultren', 'glayos', 'ken']) for (c
 }
 assert.ok(!looks.some((m) => m[1] === 'ken'), 'Ken is not a pickable look');
 
-// The robots: full-colour pictures (jarvis/robots.js) that join the people, with a picture each, on every page.
+// No robot left anywhere: no pictures, no script, no page loading it, no picture branch in the kit or the notch, and
+// no name, greeting or Gemini voice for one.
 {
-  const loaded = [];
-  globalThis.Image = class { set src(v) { loaded.push(v); this.naturalWidth = 496; this.naturalHeight = 512; queueMicrotask(() => this.onload()); } };
-  new Function(src('../../../jarvis/robots.js'))();
-  assert.deepEqual(window.Jarvis.robots, ROBOTS);
-  assert.equal(P.sarah.image, undefined, 'the people stay pixel art');
-  for (const id of ROBOTS) {
-    assert.ok(P[id]?.image, `${id} is a picture look`);
-    assert.ok(existsSync(fileURLToPath(new URL(`../../../jarvis/looks/${id}.png`, import.meta.url))), `${id} has its picture`);
+  assert.ok(!existsSync(fileURLToPath(new URL('../../../jarvis/robots.js', import.meta.url))), 'robots.js is gone');
+  assert.ok(!existsSync(fileURLToPath(new URL('../../../jarvis/looks', import.meta.url))), 'and its pictures');
+  for (const page of ['../../../desktop.html', '../../../panel/index.html', '../../../onboarding/index.html']) assert.ok(!src(page).includes('robots.js'), `${page} doesn't load it`);
+  const kit = src('../../../jarvis/10-dither.js'), notch = src('../../../jarvis/notch.js');
+  assert.ok(!/J\.image|\.image\)|robots\.js/.test(kit), 'the kit has no picture branch');
+  assert.ok(!/person\?\.image|\.lens\(/.test(notch), 'nor the notch');
+  // Every per-look table names exactly the six looks (and nothing else of the same name, like the effort level Max,
+  // is touched).
+  const SIX = ['jarvis', 'glayos', 'ultren', 'sarah', 'adrian', 'rita'];
+  const keysOf = (text, name) => Object.keys(new Function(`return ${text.match(new RegExp(`const ${name} = (\\{[^}]*\\})`))[1]}`)());
+  const panel = src('../../../panel/panel.js');
+  for (const [f, text, name] of [['sidekick.mjs', side, 'LOOK_GREETINGS'], ['sidekick.mjs', side, 'LOOK_STYLE'], ['sidekick.mjs', side, 'LOOK_BODY'],
+    ['onboarding.js', guide, 'LOOK_QUIPS'], ['panel.js', panel, 'QUIPS'], ['host.js', src('../../../jarvis/host.js'), 'NAMES'], ['gemini.mjs', src('../gemini.mjs'), 'GEMINI_LOOK_VOICES']]) {
+    assert.deepEqual(keysOf(text, name), SIX, `${f} ${name}: the six looks`);
   }
-  const st = (s = {}) => ({ t: 1, mode: null, voice: null, act: null, actA: 0, look: [0, 0], vx: 0, sq: 0, dizzy: 0, sleepy: 0, ...s });
-  assert.equal(P.max.place(100, 100, 130, st()), null, 'nothing until the picture loads');
-  assert.equal(loaded[0], 'jarvis/looks/max.png', 'from beside the script');
-  await new Promise((r) => setTimeout(r, 0));
-  const at = P.max.place(100, 100, 130, st());
-  assert.equal(at.h, 130); assert.ok(Math.abs(at.w - (130 * 496) / 512) < 1e-9, 'keeps its shape');
-  assert.ok(Math.abs(at.x - 100) < 1e-9 && Math.abs(at.y - 100) < 2, 'centred where the kit asks');
-  assert.deepEqual(at.src, [0, 0, 496, 512], 'the whole picture when its opaque box can\'t be read');
-  // It moves: a lean into the way it goes (eased), a bounce with the voice, a squash on a boop.
-  const moving = st({ vx: 400 });
-  let rot = 0;
-  for (let i = 0; i < 60; i++) rot = P.max.place(100, 100, 130, moving).rot;
-  assert.ok(rot > 0.1, `leans into a move right (${rot})`);
-  assert.ok(P.max.place(100, 100, 130, st({ mode: 'talk', voice: 1 })).ky > P.max.place(100, 100, 130, st()).ky, 'stretches up with a loud voice');
-  const boop = P.max.place(100, 100, 130, st({ sq: 3 }));
-  assert.ok(boop.kx > 1 && boop.ky < 1, 'squashes on a boop');
-  // Cursor size: the outlined pixel arrow with its tip on the hotspot.
-  const cells = new Map();
-  P.max.arrow({ put: (x, y, l) => cells.set(`${x},${y}`, l), L: 4 }, 10, 20);
-  assert.equal(cells.get('10,20'), 4, 'the tip is lit'); assert.equal(cells.get('9,20'), 0, 'and outlined');
-  // The notch lens: head and shoulders filling the square.
-  const calls = [];
-  assert.ok(P.max.lens({ drawImage: (...a) => calls.push(a.slice(1)) }, 56));
-  assert.deepEqual(calls, [[0, 0, 496, 496, 0, 0, 56, 56]]);
-  for (const page of ['../../../desktop.html', '../../../panel/index.html', '../../../onboarding/index.html']) {
-    const html = src(page);
-    assert.ok(html.indexOf('people.js') > 0 && html.indexOf('robots.js') > html.indexOf('people.js'), `${page} loads robots.js after people.js (which sets Jarvis.people)`);
-  }
-  const notch = src('../../../jarvis/notch.js');
-  assert.match(notch, /person\?\.image && person\.lens\(gctx, globe\.width\)/, 'the notch lens shows a robot\'s picture');
-  const kit = src('../../../jarvis/10-dither.js');
-  assert.match(kit, /if \(J\.image\) \{/, 'the kit places a robot\'s picture instead of drawing it on the grid');
-  assert.match(kit, /if \(clear && pd && !imgBox && !performing/, 'and redraws it every frame (it moves all the time)');
-  assert.match(kit, /\|\| drawn\(look\)\?\.image\) return;/, 'robots have their own hands: no pixel mitts');
-  delete globalThis.Image;
+  assert.deepEqual([...guide.match(/const LOOKS = (\[\[.*?\]\])[,;]/)[1].matchAll(/\['(\w+)', /g)].map((m) => m[1]), SIX, 'the guide offers the six');
+  assert.match(panel, /xhigh: (?:'Extra'|t\('Extra'\)), max: (?:'Max'|t\('Max'\)), ultra: /, 'the effort level Max stays');
 }
 // The panel's header shows the picked look's name (Max, Sarah, JARVIS…), from the state the sidecar sends.
 {

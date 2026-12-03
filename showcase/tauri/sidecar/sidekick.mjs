@@ -186,18 +186,6 @@ const LOOKS = [
   ['sarah', 'Sarah', '933563129e564b19a115bedd57b7406a'],
   ['adrian', 'Adrian', 'bf322df2096a46f18c579d0baa36f41d'],
   ['rita', 'Rita X', '84aadb575ed74e9aa44ba7ab8619d1a1'],
-  // The robots (jarvis/robots.js: full-colour pictures). Each speaks in one of the people's Fish voices (Adrian's,
-  // Sarah's or Rita's) and has its own Gemini voice.
-  ['max', 'Max', 'bf322df2096a46f18c579d0baa36f41d'],
-  ['luna', 'Luna', '933563129e564b19a115bedd57b7406a'],
-  ['victor', 'Victor', 'bf322df2096a46f18c579d0baa36f41d'],
-  ['elena', 'Elena', '84aadb575ed74e9aa44ba7ab8619d1a1'],
-  ['leo', 'Leo', 'bf322df2096a46f18c579d0baa36f41d'],
-  ['ada', 'Ada', '933563129e564b19a115bedd57b7406a'],
-  ['marco', 'Marco', 'bf322df2096a46f18c579d0baa36f41d'],
-  ['nova', 'Nova', '933563129e564b19a115bedd57b7406a'],
-  ['bruno', 'Bruno', 'bf322df2096a46f18c579d0baa36f41d'],
-  ['aria', 'Aria', '84aadb575ed74e9aa44ba7ab8619d1a1'],
 ];
 const lookVoice = () => (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[2];
 // The look's voice with Gemini and with VoiceStudio: the user's pick for it, else its own default.
@@ -206,8 +194,8 @@ const studioVoice = () => config.studioVoices?.[config.look] ?? null;
 // Its name is its look's: JARVIS, GlayOS, Ultren, Sarah, Adrian or Rita X. Jarvis is the app.
 const lookName = () => (LOOKS.find(([id]) => id === config.look) ?? LOOKS[0])[1];
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
-const LOOK_GREETINGS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?', max: 'Hey! Ready when you are.', luna: 'Hi there! What are we up to?', victor: "Good. Let's get down to business.", elena: "Right. What's on the agenda?", leo: 'Fascinating. What shall we look into?', ada: "Hypothesis: we'll get a lot done.", marco: 'Adventure awaits. Where to?', nova: "Let's go explore!", bruno: "Chef's ready. What's cooking?", aria: 'Welcome aboard! How can I help?' };
-const LOOK_BODY = { jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses', max: 'a little robot with a glowing visor face, in a hoodie and beanie', luna: 'a little robot with a glowing visor face, in casual clothes', victor: 'a little robot with a glowing visor face, in a business suit', elena: 'a little robot with a glowing visor face, in a business suit, hair in a bun', leo: 'a little robot with a glowing visor face, in a lab coat', ada: 'a little robot with a glowing visor face, in a lab coat', marco: 'a little robot with a glowing visor face, in explorer gear', nova: 'a little robot with a glowing visor face, in explorer gear', bruno: "a little robot with a glowing visor face, in a chef's hat and apron", aria: 'a little robot with a glowing visor face, in a flight attendant uniform' };
+const LOOK_GREETINGS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
+const LOOK_BODY = { jarvis: 'a glowing sphere of light', glayos: 'a pixel robot head with one glowing eye', ultren: 'a pixel chrome robot with glowing eyes', sarah: 'a pixel woman', adrian: 'a pixel man', rita: 'a pixel secretary in cat-eye glasses' };
 // How each one talks, kept short: the neutral ones in a few words, the characters as they really talk. The menace and the
 // barbs are style only; the help is the same.
 const LOOK_STYLE = {
@@ -217,16 +205,6 @@ const LOOK_STYLE = {
   sarah: 'friendly, easygoing and kind, like a good friend.',
   adrian: 'relaxed and straight-talking, a steady mate who keeps it simple.',
   rita: 'a sharp, organised secretary: crisp, efficient and a touch sassy.',
-  max: 'laid-back and cheerful, like a friendly mate.',
-  luna: 'bright, upbeat and warm.',
-  victor: 'a confident executive: brisk, decisive and to the point.',
-  elena: 'a poised executive: calm, organised and direct.',
-  leo: 'a curious scientist: precise, thoughtful and a little nerdy.',
-  ada: 'an enthusiastic scientist: sharp, clear and quick to explain.',
-  marco: 'an adventurous explorer: bold, energetic and up for anything.',
-  nova: 'a cheerful explorer: curious, upbeat and fearless.',
-  bruno: 'a warm chef: generous and encouraging, with the odd kitchen metaphor.',
-  aria: 'a gracious flight attendant: polite, reassuring and attentive.',
 };
 const VOICE_OK = hasVoice(process.platform);
 // Windows and Linux have no on-device speech API apps can use, so voice there runs Parakeet on the PC. Its model
