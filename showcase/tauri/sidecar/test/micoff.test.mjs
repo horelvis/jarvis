@@ -128,6 +128,12 @@ assert.match(swift, /!micOff && wakeOn && !wakeHold/, 'Swift: no wake listening 
 assert.match(swift, /func listenNow\(wait: Double\? = nil\) \{\s*guard !micOff else/, 'Swift: listen refused while it is off');
 assert.match(swift, /func setLiveCapture[^]{0,400}guard !micOff else \{ liveWanted = false;/, 'Swift: no Live mic while it is off');
 assert.match(swift, /func setMicOff\(_ on: Bool\) \{[^]{0,500}stopWake\(\)[^]{0,200}cancel\(\)[^]{0,120}liveMic\.stop\(\)[^]{0,80}stopAudio\(close: true\)/, 'Swift: turning it off closes every open mic');
+// A take finishing when it's switched off: the engine kept open for the wake word between takes is closed too.
+assert.match(swift, /if !close, wakeOn, !micOff, LiveTest\.url == nil/, 'Swift: the mic is never kept open between takes while it is off');
+// Live's area snap would open a call (and she'd answer aloud): while it's off it goes the Classic way, typed.
+const src = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
+const snapFn = src.slice(src.indexOf('async function areaSnap()'), src.indexOf('let snapping = false'));
+assert.match(snapFn, /if \(voiceModeOf\(config\) === 'live' && !config\.micOff\) \{/, 'Live area snap: no call while it is off');
 // The shell passes it on, before the wake word.
 const rs = fs.readFileSync(new URL('../../src-tauri/src/main.rs', import.meta.url), 'utf8');
 assert.match(rs, /to_voice\(app, &json!\(\{ "cmd": "mic_off", "on": mic_off \}\)\);[^]{0,800}"cmd": "wake"/, 'main.rs: mic_off goes to the helper before wake');

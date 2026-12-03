@@ -1382,7 +1382,8 @@ final class Voice {
     private func stopAudio(close: Bool = false) {
         OutputMute.end()
         feed.set(nil)
-        if !close, wakeOn, LiveTest.url == nil, let eng = engine, eng.isRunning, engineDevice == InputDevice.forListening() { return }
+        // Kept open between takes for the wake word, but never while the mic is off (a take finishing as it's switched off).
+        if !close, wakeOn, !micOff, LiveTest.url == nil, let eng = engine, eng.isRunning, engineDevice == InputDevice.forListening() { return }
         LiveTest.sink = nil
         if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
         guard let eng = engine else { return }
