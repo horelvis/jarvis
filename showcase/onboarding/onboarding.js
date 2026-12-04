@@ -4,6 +4,8 @@
 // opened in a plain browser it runs a simulated preview instead.
 (() => {
   'use strict';
+  // The window has the system's glass material behind it (main.rs opens it with ?glass=1): the page lets it show.
+  if (new URLSearchParams(location.search).has('glass')) document.documentElement.classList.add('glass');
   const $ = (id) => document.getElementById(id);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1376,7 +1378,21 @@
 
   // Required steps unlock after a while anyway, so a missed permission event can never trap anyone.
   let stuckTimer = null, escape = false;
+  // The welcome step's language picker: Automatic (naming what it picks now) and each language in its own name.
+  function langPick() {
+    const box = $('lang-pick'), sel = $('ob-lang'), langs = state?.uiLangs;
+    box.hidden = !langs || STEPS[cur]?.name !== 'welcome';
+    if (box.hidden) return;
+    const name = (id) => (langs.find(([x]) => x === id) ?? [])[1] ?? id;
+    const opts = langs.map(([id, label]) => [id, id === 'auto' ? `${t(label)} (${name(state.uiLangAuto)})` : label]);
+    if (sel.dataset.list !== JSON.stringify(opts)) {
+      sel.dataset.list = JSON.stringify(opts);
+      sel.replaceChildren(...opts.map(([value, label]) => el('option', { value, textContent: label })));
+    }
+    sel.value = state.uiLang ?? 'auto';
+  }
   function nav() {
+    langPick();
     const s = STEPS[cur]; if (!s) return;
     const ready = !s.ready || s.ready();
     $('next').textContent = s.next();
@@ -1423,6 +1439,7 @@
   const forward = () => (cur === STEPS.length - 1 ? finish() : go(cur + 1));
   $('next').addEventListener('click', () => { if (!STEPS[cur]?.onNext?.()) forward(); });
   $('back').addEventListener('click', () => go(cur - 1));
+  $('ob-lang').addEventListener('change', (e) => send({ type: 'ob_uilang', lang: e.target.value }));
   $('skip').addEventListener('click', () => { if (!STEPS[cur]?.onSkip?.()) forward(); });
 
   // ---------------------------------------------------------------- messages from the app
@@ -1448,6 +1465,7 @@
         if (Jarvis.sfx) Jarvis.sfx.enabled = msg.sound !== false;
         if (first) { sidekick.setLook?.(msg.look); sidekick.setForm?.(msg.size); }
         if (at('welcome')) look.render();
+        langPick();
         if (first) go(MODE === 'chat' ? 0 : clamp(msg.step | 0, 0, STEPS.length - 1));
         else { if (at('perms')) perms.render(); if (at('ai')) ai.render(); if (at('voice')) replies.render(); if (at('keys')) keys.render(); }
         break;

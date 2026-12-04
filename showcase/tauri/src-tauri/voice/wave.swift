@@ -1,4 +1,4 @@
-// The listening indicator: a small pixel pill of voice bars that rides beside the cursor while ⌃⌥ is
+// The listening indicator: a small Liquid Glass capsule of voice bars that rides beside the cursor while ⌃⌥ is
 // talking, so nothing else pops up. Bars follow the mic level; after letting go they shrink to dots that
 // keep following and pulse until the sidekick starts answering (handoff), which then appears on that spot
 // and stays put. Never takes the mouse, follows the cursor across screens.
@@ -51,9 +51,23 @@ final class Wave {
         view.wantsLayer = true
         let root = view.layer!
         let pill = CAShapeLayer()
-        pill.path = Self.pixelPill(CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5))
-        pill.fillColor = CGColor(srgbRed: 0x05 / 255, green: 0x12 / 255, blue: 0x14 / 255, alpha: 0.94)
-        pill.strokeColor = CGColor(srgbRed: 0x4f / 255, green: 0xbf / 255, blue: 0xa9 / 255, alpha: 1)
+        pill.path = Self.capsule(CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5))
+        // macOS 26 and later: Apple's Liquid Glass (clear, its dark look) behind the bars, the desktop showing through
+        // blurred, with a light smoke for the bars to stand on. Before it: smoked glass painted here.
+        var glass: NSView?
+        if #available(macOS 26.0, *) {
+            let g = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
+            g.style = .clear
+            g.cornerRadius = Self.h / 2
+            g.appearance = NSAppearance(named: .darkAqua)
+            g.contentView = view
+            glass = g
+            pill.fillColor = CGColor(srgbRed: 12 / 255, green: 14 / 255, blue: 18 / 255, alpha: 0.3)
+        } else {
+            pill.fillColor = CGColor(srgbRed: 18 / 255, green: 22 / 255, blue: 27 / 255, alpha: 0.86)
+        }
+        // The rim: light catching the glass's edge.
+        pill.strokeColor = CGColor(gray: 1, alpha: 0.32)
         pill.lineWidth = 1
         root.addSublayer(pill)
         let host = CALayer()
@@ -66,10 +80,11 @@ final class Wave {
         let bars: [CALayer] = (0 ..< Self.shape.count).map { _ in
             let b = CALayer()
             b.backgroundColor = CGColor(srgbRed: 0x78 / 255, green: 1, blue: 0xe2 / 255, alpha: 1)
+            b.cornerRadius = Self.barW / 2
             host.addSublayer(b)
             return b
         }
-        panel.contentView = view
+        panel.contentView = glass ?? view
         return (panel, bars)
     }
 
@@ -91,19 +106,9 @@ final class Wave {
         }
     }
 
-    /// The Jarvis pixel frame: corners cut in two 2-pt steps (same as the setup guide's .px boxes).
-    private static func pixelPill(_ r: CGRect) -> CGPath {
-        let s: CGFloat = 2, (x0, y0, x1, y1) = (r.minX, r.minY, r.maxX, r.maxY)
-        let pts: [(CGFloat, CGFloat)] = [
-            (x0 + 2 * s, y0), (x1 - 2 * s, y0), (x1 - 2 * s, y0 + s), (x1 - s, y0 + s), (x1 - s, y0 + 2 * s), (x1, y0 + 2 * s),
-            (x1, y1 - 2 * s), (x1 - s, y1 - 2 * s), (x1 - s, y1 - s), (x1 - 2 * s, y1 - s), (x1 - 2 * s, y1), (x0 + 2 * s, y1),
-            (x0 + 2 * s, y1 - s), (x0 + s, y1 - s), (x0 + s, y1 - 2 * s), (x0, y1 - 2 * s), (x0, y0 + 2 * s), (x0 + s, y0 + 2 * s),
-            (x0 + s, y0 + s), (x0 + 2 * s, y0 + s),
-        ]
-        let p = CGMutablePath()
-        p.addLines(between: pts.map { CGPoint(x: $0.0, y: $0.1) })
-        p.closeSubpath()
-        return p
+    /// A capsule: fully round ends, like the panel's and the overlay's glass chips.
+    private static func capsule(_ r: CGRect) -> CGPath {
+        CGPath(roundedRect: r, cornerWidth: r.height / 2, cornerHeight: r.height / 2, transform: nil)
     }
 
     /// Off while the notch capsule shows the listening instead (the page draws it there, not beside the cursor).
@@ -198,7 +203,7 @@ final class Wave {
                 let idle: CGFloat = still ? 0 : CGFloat(1 + sin(t * 3 + Double(i) * 0.9)) // a gentle breath while quiet
                 bh = Self.minH + idle + (Self.maxH - Self.minH) * min(1, level * 1.3) * Self.shape[i] * wob
             }
-            bh = max(Self.minH, (bh / 2).rounded() * 2) // whole 2-pt steps, like the pixel art
+            bh = max(Self.minH, bh) // smooth heights, rounded bars
             b.frame = CGRect(x: x0 + CGFloat(i) * (Self.barW + Self.gap), y: ((Self.h - bh) / 2).rounded(), width: Self.barW, height: bh)
             b.opacity = alpha
         }

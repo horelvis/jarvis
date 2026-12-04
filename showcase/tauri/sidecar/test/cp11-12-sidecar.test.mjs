@@ -12,8 +12,10 @@ const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-setup-'));
 const data = path.join(home, 'data');
 
-function start() {
+// freeLang: without the test runner's JARVIS_UI_LANG=en, so the language picked is the one used.
+function start({ freeLang = false } = {}) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, JARVIS_DATA_DIR: data };
+  if (freeLang) delete env.JARVIS_UI_LANG;
   for (const k of Object.keys(env)) if (/_API_KEY$|^JARVIS_HANDS$|^JARVIS_AGENT$/.test(k)) delete env[k];
   const child = spawn(process.execPath, [SIDEKICK], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const out = [], waiters = [];
@@ -167,6 +169,25 @@ try {
     assert.ok(!(await hello(s)).geminiKey, 'CP-12: Gemini voice stays without a key');
     await s.stop();
     assert.ok(!s.raw.includes(BAD) && !s.err.includes(BAD), 'CP-12: a refused key is not printed either');
+  }
+  // The guide's language picker (welcome step): the state names the choices, the one saved, what Automatic picks and
+  // the language in use; ob_uilang saves a choice and the guide gets that language at once; an unknown one is ignored.
+  {
+    const s = start({ freeLang: true });
+    const st = await hello(s);
+    assert.equal(st.uiLang, 'auto', 'Automatic until one is picked');
+    assert.deepEqual(st.uiLangs.map(([id]) => id), ['auto', 'en', 'es'], 'the choices');
+    assert.ok(['en', 'es'].includes(st.uiLangAuto) && ['en', 'es'].includes(st.uiLangNow), 'what Automatic picks, and the language in use');
+    const from = s.out.length;
+    s.send({ type: 'ob_uilang', lang: 'es' });
+    await s.next((m) => m.type === 'onboard' && m.msg?.kind === 'lang' && m.msg.lang === 'es', 'the guide gets Spanish at once', from);
+    const after = await s.next((m) => isState(m) && m.msg.uiLang === 'es', 'the state with the choice', from);
+    assert.equal(after.msg.uiLangNow, 'es', 'Spanish is the language in use');
+    await saved((c) => c.uiLang === 'es', 'saved as uiLang');
+    s.send({ type: 'ob_uilang', lang: 'xx' });
+    await settle();
+    assert.equal(config().uiLang, 'es', 'an unknown language is ignored');
+    await s.stop();
   }
 } finally {
   fs.rmSync(home, { recursive: true, force: true });

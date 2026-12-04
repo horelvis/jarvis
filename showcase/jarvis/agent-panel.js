@@ -71,6 +71,13 @@
 .rp-caret { display: inline-block; width: 7px; height: 1.05em; vertical-align: -0.15em; background: var(--accent); margin-left: 2px; animation: rp-blink .9s steps(2, jump-none) infinite; }
 @keyframes rp-blink { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .rp { transform: none; transition: opacity .1s linear; } .rp.busy .rp-dot, .rp-caret { animation: none; } }
+/* Liquid Glass, as glass.js paints the bubbles: a specular rim (the 1px of gradient around) on rounded smoked glass,
+   instead of the pixel frame. Forced colours keep the plain frame above. */
+@media not (forced-colors: active) {
+  .rp { clip-path: none; padding: 1px; border-radius: 20px; background: linear-gradient(135deg, rgba(255,255,255,.55), rgba(255,255,255,.14) 45%, rgba(255,255,255,.1)); box-shadow: 0 6px 18px rgba(0,0,0,.32); }
+  .rp-in { clip-path: none; border-radius: 19px; background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,0) 70px), rgba(18,22,27,.86); }
+}
+@media (prefers-reduced-transparency: reduce) { .rp-in { background: #1b1f24; } }
 `;
   const style = document.createElement('style');
   style.textContent = css;

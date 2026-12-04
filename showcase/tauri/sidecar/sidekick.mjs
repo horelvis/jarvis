@@ -2792,12 +2792,7 @@ async function onMenu(id, via) {
     else if (await agents.remove(aid)) { panelNote(`Removed “${a.title}” from the list. Its folder stays in Jarvis/Agents.`); menu(); }
     else panelNote(`“${a.title}” is still working: stop it first.`, true);
   }
-  else if (/^uilang:(\w+)$/.test(id)) {
-    const v = id.split(':')[1];
-    if (!UI_LANGS.some(([x]) => x === v)) return;
-    config.uiLang = v; saveConfig(); logLine('ui_lang', { set: v, now: uiLang() });
-    broadcastLang(); menu();
-  }
+  else if (/^uilang:(\w+)$/.test(id)) setUiLang(id.split(':')[1]);
   else if (id === 'engram') { if (!engram) return; config.engram = !engramOn(); saveConfig(); mirrorSoon(); logLine('engram', { on: engramOn() }); menu(); }
   else if (id === 'learnskills') { config.learnSkills = config.learnSkills === false; saveConfig(); if (!config.learnSkills) dropLearn(); menu(); }
   else if (id === 'morningbrief') { config.morningBrief = !config.morningBrief; saveConfig(); menu(); }
@@ -3011,6 +3006,15 @@ async function introAnswer(text) {
 }
 
 // ---------- setup guide ----------
+// The interface language picked (in the panel's General page or the guide's welcome step): saved, then every page,
+// the tray menu and the guide's state follow it. An unknown choice is ignored.
+function setUiLang(v) {
+  if (!UI_LANGS.some(([x]) => x === v)) return;
+  config.uiLang = v; saveConfig(); logLine('ui_lang', { set: v, now: uiLang() });
+  broadcastLang(); menu();
+  obState(); // the guide, if it is open, shows the choice
+}
+
 function obState() {
   const current = getModel(config.model);
   ob({
@@ -3019,6 +3023,8 @@ function obState() {
     // What this computer can do (platform.mjs): Ask About an Area, circling while talking, and on Wayland no
     // global shortcuts (bind: the commands to bind in the desktop's settings instead) and no Cursor size.
     snap: SNAP_OK, circle: CIRCLE_OK, session: SESSION, bind: HOTKEYS_OK ? null : BIND, sizes: SIZES,
+    // The welcome step's language picker: the choice saved, the choices, what Automatic picks, the language in use.
+    uiLang: config.uiLang ?? 'auto', uiLangs: UI_LANGS, uiLangAuto: resolveLang('auto', osLangs), uiLangNow: uiLang(),
     step: config.onboardStep ?? 0,
     voiceMode: voiceModeOf(config), // the step-2 pick: Classic (any brain) or Live (a Gemini Live call, needs a Gemini key)
     oauth: signInCards(Object.keys(OAUTH), (id) => oauthOn.get(id), PROVIDER_LABELS),
@@ -3116,6 +3122,7 @@ async function onGuide(m) {
   else if (m.type === 'ob_brain') obBrain(m);
   else if (m.type === 'ob_lite') { config.lite = !!m.on; saveConfig(); agentStale = true; menu(); obState(); }
   else if (m.type === 'ob_autolisten') { config.autoListen = !!m.on; saveConfig(); menu(); obState(); }
+  else if (m.type === 'ob_uilang') setUiLang(String(m.lang ?? ''));
   else if (m.type === 'ob_wake' && WAKE_OK) { config.wakeWord = !!m.on; saveConfig(); agentStale = true; voiceConfig(); menu(); obState(); }
   else if (m.type === 'ob_voice_model') getVoiceModel();
   else if (m.type === 'ob_look') setLook(m.look);

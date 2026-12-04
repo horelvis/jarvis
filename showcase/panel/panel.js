@@ -5,6 +5,8 @@
 // labelled preview with sample data instead.
 (() => {
   'use strict';
+  // The window has the system's glass material behind it (main.rs opens it with ?glass=1): the page lets it show.
+  if (new URLSearchParams(location.search).has('glass')) document.documentElement.classList.add('glass');
   const $ = (id) => document.getElementById(id);
   const TAURI = window.__TAURI__?.core?.invoke;
   const invoke = TAURI ?? preview();
@@ -230,6 +232,10 @@
     // The header names whoever was picked on the Appearance page (its look is also its name).
     $('title').textContent = state.name || 'Jarvis';
     $('ver').textContent = `v${state.version}`;
+    // The language chip: the interface language in use; it opens General, where it's picked.
+    const lang = state.uiLangNow || 'en', chip = $('head-lang');
+    chip.textContent = lang.toUpperCase();
+    chip.setAttribute('aria-label', t('Interface language: {lang}', { lang: (state.uiLangs?.find(([x]) => x === lang) ?? [])[1] ?? lang }));
     updateButton();
     react();
     // The sidebar marks a page that needs you: no account to answer with.
@@ -259,6 +265,7 @@
     if (fresh) freshTimer = setTimeout(() => state && updateButton(), FRESH - (Date.now() - u.result.at) + 50);
   }
   $('head-update').addEventListener('click', () => act(state?.update?.available ? 'install_update' : 'update'));
+  $('head-lang').addEventListener('click', () => show('general', true));
   // Quit asks first: the first press turns it into Confirm for 4 s, the second quits.
   const quitB = $('head-quit');
   let quitTimer = 0;
@@ -366,10 +373,30 @@
   }
 
   // ---------------------------------------------------------------- Home
+  // Home's status cards (the approved canvas): the model and the voice, each opening its page, and a warning only when
+  // something needs you, with its action.
+  function statusCards() {
+    const m = state.model, u = state.update, v = state.voice;
+    const card = (k, label, value, sub, onclick) => el('button', { className: 'px card', type: 'button', 'data-k': k, on: { click: onclick } },
+      el('span', { className: 'card-label', textContent: label }), el('span', { className: 'card-value', textContent: value }), sub ? el('span', { className: 'card-sub', textContent: sub }) : null);
+    const live = state.voiceMode === 'live';
+    const provider = (state.liveProviders ?? []).find((p) => p.id === state.liveProvider)?.label ?? state.liveProvider;
+    const warn = !m ? [t('Not signed in'), t('Sign in'), () => show('model', true)]
+      : u?.available && !u.installing ? [t('Update {version} is ready', { version: u.available }), t('Update to {version}', { version: u.available }), () => act('install_update')]
+      : v?.download && v.download.status !== 'downloading' ? [t('The voice needs a download'), t('Download ({size})', { size: v.download.size }), () => act('voicedl')]
+      : null;
+    return el('div', { className: 'cards' },
+      card('card-model', t('Model'), m ? m.name : t('Not signed in'), m ? m.providerLabel : t('Sign in on the Model page'), () => show('model', true)),
+      card('card-voice', t('Voice'), live ? t('Live · {provider}', { provider }) : state.replies === 'voice' ? t('Spoken replies') : t('Text replies'), live ? t('Live call') : t('Classic'), () => show('speaking', true)),
+      warn ? el('div', { className: 'px card warn', 'data-k': 'card-warn', role: 'status' },
+        el('span', { className: 'card-label', textContent: t('Needs you') }), el('span', { className: 'card-value', textContent: warn[0] }),
+        link(warn[1], warn[2], { k: 'card-warn-act' })) : null);
+  }
   function home() {
     const u = state.update;
     const mac = state.os === 'mac';
     return [
+      statusCards(),
       el('div', { className: 'group' },
         el('h2', { className: 'sr-only', textContent: t('Actions') }),
         el('div', { className: 'actions' },
@@ -1251,7 +1278,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage };
+  const PANES = { home, memory, abilities: abilitiesPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, model: modelPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage };
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1321,6 +1348,72 @@
     if (changed) { t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
     if (focus) t.focus();
   }
+  // ---------------------------------------------------------------- settings search
+  // Every setting's name and hint, read from the pages themselves (each drawn off screen, and each of its tabs), so the
+  // index never drifts from what the pages show. Built from the current state each time the search changes.
+  const fold = (x) => String(x ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  function settingsIndex() {
+    const keep = { ...ui.tabs }, out = [];
+    const draw = (page) => el('div', {}, ...PANES[page]().flat().filter(Boolean));
+    for (const page of TABS) {
+      const first = draw(page);
+      const tabs = [...first.querySelectorAll('[role="tab"]')].map((b) => [b.id.replace(/^tab-/, ''), b.textContent]);
+      const drawn = tabs.length ? tabs.map(([id, name]) => { ui.tabs[page] = id; return [id, name, draw(page)]; }) : [[null, null, first]];
+      ui.tabs = { ...keep };
+      for (const [tabId, tabName, box] of drawn) {
+        // A setting row: its name, and its hint.
+        for (const row of box.querySelectorAll('.setting')) {
+          const span = row.querySelector(':scope > span');
+          const label = span ? [...span.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '';
+          if (label) out.push({ page, tab: tabId, tabName, label, hint: span.querySelector('small')?.textContent ?? '', kind: 'setting' });
+        }
+        // A titled group (Interface language, Effort): its title, its description and its choices.
+        for (const g of box.querySelectorAll('.group')) {
+          const h = g.querySelector(':scope > .ghead h2:not(.sr-only)');
+          const label = h ? [...h.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '';
+          if (!label) continue;
+          const picks = [...g.querySelectorAll(':scope > .picks button, :scope > .picks [role="radio"]')].map((b) => b.textContent);
+          out.push({ page, tab: tabId, tabName, label, hint: [g.querySelector(':scope > .ghead p')?.textContent ?? '', ...picks].join(' '), kind: 'group' });
+        }
+      }
+    }
+    return out;
+  }
+  const results = el('section', { className: 'pane', id: 'search-results', hidden: true, 'aria-live': 'polite' });
+  document.querySelector('.body').append(results);
+  const findField = $('find-settings');
+  function settingsSearch() {
+    const q = fold(findField.value.trim());
+    results.hidden = !q;
+    for (const t of TABS) $(`pane-${t}`).hidden = !!q || t !== tab;
+    if (!q) return;
+    const pageName = (page) => navi(page).firstChild?.textContent ?? page;
+    const hits = settingsIndex().filter((x) => fold(`${x.label} ${x.hint} ${pageName(x.page)} ${x.tabName ?? ''}`).includes(q))
+      .sort((a, b) => Number(!fold(a.label).includes(q)) - Number(!fold(b.label).includes(q))).slice(0, 30);
+    results.replaceChildren(el('div', { className: 'group' },
+      el('h2', { className: 'sr-only', textContent: t('Search results') }),
+      hits.length ? el('ul', { className: 'list' }, hits.map((x) => el('li', {},
+        el('button', { className: 'found-row', type: 'button', on: { click: () => openSetting(x) } },
+          el('span', { className: 'found-label', textContent: x.label }),
+          el('small', { textContent: [pageName(x.page), x.tabName].filter(Boolean).join(' › ') })))))
+        : el('p', { className: 'empty', textContent: t('No settings match “{q}”.', { q: findField.value.trim() }) })));
+  }
+  // A result: its page on its tab, the setting centred and lit for a moment.
+  function openSetting(x) {
+    findField.value = ''; results.hidden = true;
+    if (x.tab) ui.tabs[x.page] = x.tab;
+    if (x.page === tab) { for (const t of TABS) $(`pane-${t}`).hidden = t !== tab; render(); } else show(x.page);
+    const row = x.kind === 'group'
+      ? [...$(`pane-${x.page}`).querySelectorAll('.group')].find((g) => g.querySelector(':scope > .ghead h2')?.firstChild?.textContent?.trim() === x.label)
+      : [...$(`pane-${x.page}`).querySelectorAll('.setting')].find((r) => r.querySelector(':scope > span')?.firstChild?.textContent?.trim() === x.label);
+    if (!row) return;
+    row.classList.remove('found'); void row.offsetWidth; row.classList.add('found');
+    row.scrollIntoView?.({ block: 'center', behavior: REDUCED.matches ? 'auto' : 'smooth' });
+    row.querySelector('button, select, input')?.focus({ preventScroll: true });
+  }
+  findField.addEventListener('input', settingsSearch);
+  findField.addEventListener('keydown', (e) => { if (e.key === 'Escape' && findField.value) { e.stopPropagation(); findField.value = ''; settingsSearch(); } });
+
   document.querySelector('.side').addEventListener('animationend', (e) => e.target.classList.remove('ping'));
   for (const t of TABS) navi(t).addEventListener('click', () => show(t));
   // Up and down walk the sidebar (Home and End jump to its ends); Tab goes on into the page.
@@ -1375,8 +1468,8 @@
   const body = $('frame');
   body.addEventListener('animationend', (e) => {
     if (e.target !== body) return;
-    if (e.animationName === 'crt-on' && body.classList.contains('opening')) body.classList.remove('opening');
-    else if (e.animationName === 'crt-off' && body.classList.contains('shutting')) { body.classList.remove('shutting'); body.classList.add('shut'); }
+    if (e.animationName === 'glass-in' && body.classList.contains('opening')) body.classList.remove('opening');
+    else if (e.animationName === 'glass-out' && body.classList.contains('shutting')) { body.classList.remove('shutting'); body.classList.add('shut'); }
   });
   window.__panelOpen = (fromBottom = false) => {
     body.classList.remove('shut', 'shutting', 'opening');

@@ -12,7 +12,7 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 // One guide, as opened by the app on a Mac with every permission already allowed. pick: the folder the system's
 // folder dialog returns; brainAuto: the sidecar answers each ob_brain with ok (false: the test answers itself).
-function openGuide({ pick = null, brainAuto = true } = {}) {
+function openGuide({ pick = null, brainAuto = true, search = '' } = {}) {
   const html = fs.readFileSync(new URL('index.html', ROOT), 'utf8').replace(/<script[\s\S]*?<\/script>/g, '');
   const w = parseHTML(html);
   // Jarvis (the Sidekick's drawing kit) and the canvas: anything they're asked for is a harmless no-op.
@@ -25,7 +25,7 @@ function openGuide({ pick = null, brainAuto = true } = {}) {
   const globals = {
     matchMedia: () => ({ matches: true, addEventListener() {} }), innerWidth: 800, innerHeight: 600, devicePixelRatio: 1, Jarvis,
     requestAnimationFrame: () => 0, cancelAnimationFrame() {}, performance, Date, Math, JSON, Promise, Map, Set, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams,
-    location: { search: '' }, navigator: { platform: 'MacIntel', userAgent: 'Macintosh' },
+    location: { search }, navigator: { platform: 'MacIntel', userAgent: 'Macintosh' },
     console: { log: capture, info: capture, warn: capture, error: capture, debug: capture },
     __TAURI__: { core: { invoke: async (cmd, args) => {
       calls.push(cmd);
@@ -54,7 +54,7 @@ function openGuide({ pick = null, brainAuto = true } = {}) {
   vm.runInContext(fs.readFileSync(new URL('onboarding.js', ROOT), 'utf8'), ctx);
   const $ = (id) => w.document.getElementById(id);
   return {
-    sent, calls, logs, $, doc: w.document,
+    sent, calls, logs, $, page, doc: w.document,
     reply: (msg) => page.__onboard(msg),
     click: (id) => $(id).dispatchEvent(new page.Event('click')),
     submit: (id) => $(id).dispatchEvent(new page.Event('submit', { cancelable: true })),
@@ -316,6 +316,38 @@ const FAKE_KEY = 'sk-cp12-GUIDE-0123456789abcdef';
     await forward(g);
     assert.deepEqual(g.visible(), ['step-chat']);
     assert.equal(g.$('chat-q').textContent, CATALOGS.es['I need a brain first'], 'fixed chat line drawn again in Spanish');
+  }
+  // Liquid Glass: opened with ?glass=1 (the window has the system's glass material behind it), the page marks
+  // <html class="glass"> so its surfaces let the desktop show through; without it, smoked glass of its own.
+  {
+    const plain = openGuide();
+    assert.equal(plain.doc.documentElement.classList.contains('glass'), false, 'no native glass: no glass class');
+    const glass = openGuide({ search: '?glass=1' });
+    assert.equal(glass.doc.documentElement.classList.contains('glass'), true, '?glass=1 marks the page');
+    const chat = openGuide({ search: '?mode=chat&glass=1' });
+    assert.equal(chat.doc.documentElement.classList.contains('glass'), true, 'beside mode=chat too');
+  }
+  // The language picker, on the welcome step only: Automatic (naming what it picks) and each language in its own name,
+  // the saved choice selected; picking one tells the sidecar (ob_uilang).
+  {
+    const langs = { uiLang: 'auto', uiLangs: [['auto', 'Automatic'], ['en', 'English'], ['es', 'Español']], uiLangAuto: 'es', uiLangNow: 'es' };
+    const g = openGuide();
+    await tick();
+    g.reply(state({ step: 0, ...langs }));
+    await tick(5);
+    assert.equal(g.$('lang-pick').hidden, false, 'the picker shows on the welcome step');
+    const sel = g.$('ob-lang');
+    assert.deepEqual([...sel.options].map((o) => [o.value, o.textContent]), [['auto', 'Automatic (Español)'], ['en', 'English'], ['es', 'Español']]);
+    assert.equal(sel.value, 'auto', 'the saved choice is selected');
+    sel.value = 'en';
+    sel.dispatchEvent(new g.page.Event('change'));
+    assert.deepEqual(g.sent.filter((m) => m.type === 'ob_uilang'), [{ type: 'ob_uilang', lang: 'en' }], 'picking tells the sidecar');
+    g.click('next');
+    await tick(5);
+    assert.equal(g.$('lang-pick').hidden, true, 'not on the other steps');
+    g.click('back'); // back to Welcome, which stops the Permissions step's polling (it would keep the test running)
+    await tick(5);
+    assert.equal(g.$('lang-pick').hidden, false, 'and back on Welcome');
   }
   // A few in detail: the step's own text, the buttons and the page's static text.
   const g = openGuide();
