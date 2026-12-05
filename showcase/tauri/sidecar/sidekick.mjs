@@ -1520,13 +1520,22 @@ const liveRecap = () => { try { return recapText(recentTurns({ since: Date.now()
 const liveSystem = () => { const l = livePrompt('', { live: true }); const recap = liveRecap(); return `${system()}\n\n${l.turn}\n${l.memory}${recap ? `\n\n${recap}` : ''}`; };
 // A Live call's brain on the provider picked on the Speaking page (liveproviders.mjs). Gemini keeps its own key lookup,
 // model and the look's voice; another provider uses its sign-in key from the Model page and its card's model and voice.
+// Eyes for a Live provider that can't take pictures (Grok Voice): the chat's model (its cheaper summary model first,
+// as for the memory pass) describes each picture, and the call answers from the words. Only for pictures from the
+// call: a screenshot a tool took, or an area they showed.
+const LOOK_PROMPT = `You describe pictures for a voice assistant that can't see them. Say what the picture shows so it can answer as if it saw it: the app or page and what's on it, and every bit of readable text that could matter, quoted exactly (names, numbers, prices, dates, buttons, errors). Plain text, no preamble, at most 150 words.`;
+async function describePictures(pictures, { hint, signal }) {
+  const { text, model } = await oneShot({ ...(await sideRoute()), system: LOOK_PROMPT, text: [{ type: 'text', text: `${hint ? `${hint}\n\n` : ''}Describe the picture${pictures.length > 1 ? 's' : ''}.` }, ...pictures], signal });
+  logLine('live_seen', { pictures: pictures.length, chars: text.length, model });
+  return text.slice(0, 1500);
+}
 async function liveBrainFor(emit) {
   const card = liveProviderOf(config);
   const key = card.keyFrom === 'gemini' ? (await voiceKey('gemini').catch(() => [null]))[0]
     : await auth.resolveApiKey(card.keyFrom).then((c) => c?.accessToken || null).catch(() => null);
   const gemini = card.adapter === 'gemini';
   return createLiveBrain({
-    emit, key, tools, system: liveSystem, speechLang: speechLangId, provider: card, adapters: { gemini: createLive, realtime: createRealtimeLive },
+    emit, key, tools, system: liveSystem, see: describePictures, speechLang: speechLangId, provider: card, adapters: { gemini: createLive, realtime: createRealtimeLive },
     model: gemini ? config.liveModel || DEFAULT_LIVE_MODEL : card.defaultModel, voice: gemini ? liveVoiceOf(config, geminiVoice()) : card.defaultVoice,
     ...(gemini || speechLangId() === 'auto' ? {} : { languageHint: speechLangId() }),
   });
