@@ -441,8 +441,10 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     const files = made.map((f) => ({ path: f.rel, what: 'from the cloud agent' }));
     let report = body;
     if (body.replace(/[ \t]+/g, ' ').length > REPORT_MAX) {
-      try { fs.mkdirSync(path.join(a.dir, 'files'), { recursive: true }); fs.writeFileSync(path.join(a.dir, 'files', 'answer.md'), body); files.unshift({ path: 'files/answer.md', what: 'the whole answer' }); } catch {}
-      report = `${body.slice(0, REPORT_MAX - 60).trimEnd()}… (the full answer is in files/answer.md)`;
+      let name = 'answer.md'; // never over a file it made with that name
+      for (let i = 2; fs.existsSync(path.join(a.dir, 'files', name)); i++) name = `answer ${i}.md`;
+      try { fs.mkdirSync(path.join(a.dir, 'files'), { recursive: true }); fs.writeFileSync(path.join(a.dir, 'files', name), body, { flag: 'wx' }); files.unshift({ path: `files/${name}`, what: 'the whole answer' }); } catch {}
+      report = `${body.slice(0, REPORT_MAX - 60).trimEnd()}… (the full answer is in files/${name})`;
     }
     a.cloud = { ...(a.cloud ?? {}), outputs: [...(a.cloud?.outputs ?? []), ...made.map((f) => f.id)] };
     const r = checkFinish({ outcome: one(first, 89), report, files }, { dir: a.dir, returns: 'answer' });
@@ -588,6 +590,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   async function steer(id, message) {
     const a = agents.get(String(id)), p = procs.get(String(id));
     if (!a) throw new Error(`No agent ${id}. The ids are in the Agents part of the live state.`);
+    // A cloud session waiting for a yes takes nothing else until it has one.
+    if (p && isCloud(a) && a.state === 'waiting') throw new Error(`${a.id} is waiting for ${userName}'s yes on "${a.ask?.question ?? 'a tool'}": answer that first (answer_agent with their answer), then tell it more.`);
     if (p && (a.state === 'working' || a.state === 'waiting')) {
       p.child.send({ t: 'steer', text: withWords(message, userName, config.userWords?.()) });
       return `Passed on to ${a.id}. It takes it into account ${steersAfterTurn(a.model?.route) ? 'after its current turn' : 'right away'}.`;

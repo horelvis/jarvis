@@ -114,8 +114,11 @@ export function endError(end, cap) {
 export function cloudRun(opts) {
   const { settings, dir, title = '', text = '', finish, log = () => {}, outputs = [] } = opts;
   const child = new EventEmitter();
-  let client = opts.client, sid = opts.session ?? null, stream = null, closed = false, interrupted = false, attempt = 0;
-  const seen = new Set(), history = [], saved = new Set(outputs);
+  let client = opts.client, sid = opts.session ?? null, stream = null, closed = false, interrupted = false, attempt = 0, replaying = false;
+  // echo: the message this run sent, until the session shows it (an earlier turn's end isn't this one's).
+  let echo = text ? String(text).trim() : null;
+  const seen = new Set(), history = [], saved = new Set(outputs), asked = new Set();
+  const ask = (e) => { if (asked.has(e.id)) return; asked.add(e.id); emit({ t: 'ask', id: e.id, question: askQuestion(e) }); };
   const emit = (m) => { if (!closed) child.emit('message', m); };
   const beat = setInterval(() => emit({ t: 'beat' }), BEAT_MS); beat.unref?.();
   const close = () => {
@@ -143,12 +146,15 @@ export function cloudRun(opts) {
   child.detach = () => { closed = true; child.connected = false; clearInterval(beat); try { stream?.controller?.abort(); } catch {} };
 
   // A paused tool call becomes a yes/no on the agent's row; a custom tool Jarvis can't run is answered so it moves on.
+  // While the history is read back (replaying), only the asks still open count, and they're asked once it's read.
   function handle(e) {
     history.push(e);
-    if (e.type === 'agent.message') { const t = textOf(e.content); if (t) emit({ t: 'plan', text: short(t.split('\n')[0], 60) }); emit({ t: 'tick' }); }
+    if (e.type === 'user.message' && echo && textOf(e.content) === echo) echo = null;
+    if (e.type === 'user.tool_confirmation') { if (asked.delete(e.tool_use_id) && !replaying) emit({ t: 'ask_cancel', id: e.tool_use_id }); }
+    else if (e.type === 'agent.message') { const t = textOf(e.content); if (t) emit({ t: 'plan', text: short(t.split('\n')[0], 60) }); emit({ t: 'tick' }); }
     else if (e.type === 'agent.tool_use' || e.type === 'agent.mcp_tool_use') {
       emit({ t: 'tool', name: TOOL_NAMES[e.name] ?? (e.type === 'agent.mcp_tool_use' ? 'run_command' : e.name) });
-      if (e.evaluated_permission === 'ask') emit({ t: 'ask', id: e.id, question: askQuestion(e) });
+      if (e.evaluated_permission === 'ask' && !replaying) ask(e);
     } else if (e.type === 'agent.custom_tool_use') {
       send([{ type: 'user.custom_tool_result', custom_tool_use_id: e.id, is_error: true, content: [{ type: 'text', text: "Jarvis can't run custom tools for a cloud agent. Carry on without it." }] }]).catch(() => {});
     } else emit({ t: 'tick' });
@@ -187,23 +193,36 @@ export function cloudRun(opts) {
 
   // Follow the session: open the stream first, then read what already happened (lossless), then tail it.
   async function follow(kickoff) {
+    let tries = 0;
+    const done = () => !echo || interrupted; // this run's message is in, so an end is this run's
     while (!closed) {
       try {
         stream = await client.beta.sessions.events.stream(sid);
-        if (kickoff) { const k = kickoff; kickoff = null; await k(); }
+        if (kickoff) { await kickoff(); kickoff = null; } // sent once it went through; until then it's tried again
+        replaying = true;
         for await (const e of client.beta.sessions.events.list(sid)) { if (seen.has(e.id)) continue; seen.add(e.id); handle(e); }
-        if (sessionState(history).end && !interrupted) return settle();
+        replaying = false;
+        const st = sessionState(history);
+        if (done()) for (const q of st.asks) ask(q);
+        if (st.end && done()) return settle();
         for await (const e of stream) {
           if (closed) return;
+          attempt = 0;
           if (!seen.has(e.id)) { seen.add(e.id); handle(e); }
-          if (over(e)) return settle();
+          if (over(e) && done()) return settle();
         }
         if (closed) return;
       } catch (e) {
+        replaying = false;
+        try { stream?.controller?.abort(); } catch {}
         if (closed) return;
         const status = e?.status;
         if (status === 401 || status === 403) return fail('The Anthropic API key was refused (check it in Settings → Agents → Cloud agent)');
         if (status === 404) return fail('The cloud session is gone');
+        // The task itself was refused (a bad request): no use sending it again.
+        if (kickoff && status >= 400 && status < 500 && status !== 408 && status !== 429) return fail(`The cloud agent refused the task: ${short(e?.message ?? e, 100)}`);
+        // Not sent yet after several tries: say so (once sent, a dropped connection is only followed again).
+        if (kickoff && ++tries >= 8) return fail("Couldn't send the task to the cloud agent (no connection)");
         log('cloud_stream', { error: String(e?.message ?? e), status: status ?? null });
       }
       // The connection dropped: try again, a little later each time (the session goes on meanwhile).

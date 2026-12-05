@@ -55,7 +55,7 @@ const until = async (ok, ms = 5000) => { for (const t0 = Date.now(); !ok() && Da
 }
 
 // ---------- a fake SDK client: sessions, events (list + stream), files ----------
-function fakeClient({ history = [], files = [], fail = null, onSend = () => {} } = {}) {
+function fakeClient({ history = [], files = [], fail = null, onSend = () => {}, failSend = () => null } = {}) {
   const c = { calls: [], created: [], sent: [], history: [...history], queue: [], wake: null, files };
   c.push = (...es) => { c.queue.push(...es); c.wake?.(); };
   c.beta = {
@@ -77,7 +77,7 @@ function fakeClient({ history = [], files = [], fail = null, onSend = () => {} }
           };
         },
         list: () => { c.calls.push('list'); const snap = [...c.history]; return (async function* () { yield* snap; })(); },
-        send: async (sid, { events }) => { c.calls.push('send'); c.sid = sid; c.sent.push(...events); onSend(events, c); return {}; },
+        send: async (sid, { events }) => { c.calls.push('send'); const err = failSend(events, c); if (err) throw err; c.sid = sid; c.sent.push(...events); onSend(events, c); return {}; },
       },
     },
     files: {
@@ -174,7 +174,7 @@ const collect = (child) => { const got = []; child.on('message', (m) => got.push
   await until(() => child.closed);
   assert.deepEqual(got.at(-1), { t: 'end', ok: false, error: 'The Anthropic API key was refused (check it in Settings → Agents → Cloud agent)' });
 
-  const c2 = fakeClient({ onSend: (events, cl) => { if (events[0].type === 'user.message') cl.push({ id: 'b0', type: 'agent.custom_tool_use', name: 'lint' }, { id: 'b1', type: 'session.status_idle', stop_reason: { type: 'budget_reached' } }); } });
+  const c2 = fakeClient({ onSend: (events, cl) => { if (events[0].type === 'user.message') cl.push({ id: 'bu', type: 'user.message', content: events[0].content }, { id: 'b0', type: 'agent.custom_tool_use', name: 'lint' }, { id: 'b1', type: 'session.status_idle', stop_reason: { type: 'budget_reached' } }); } });
   const child2 = cloudRun({ settings, dir: tmp('cap'), text: 'x', client: c2, timers: false, finish: () => ({}) });
   const got2 = collect(child2);
   await until(() => child2.closed);
@@ -297,6 +297,78 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   assert.match(panel, /type: 'password'/);
   assert.match(panel, /cloudGroup\(\)/);
   assert.match(rust, /"panel_cloudagent"/);
+}
+
+// ---------- regressions found by the verifier ----------
+// An ask already answered isn't asked again when the history is read back (after a restart, or a new run).
+{
+  const c = fakeClient({ history: [{ id: 'q1', type: 'user.message' }, { id: 'q2', type: 'agent.tool_use', name: 'bash', evaluated_permission: 'ask' }, { id: 'q3', type: 'session.status_idle', stop_reason: { type: 'requires_action' } }, { id: 'q4', type: 'user.tool_confirmation', tool_use_id: 'q2', result: 'allow' }, { id: 'q5', type: 'session.status_running' }] });
+  const child = cloudRun({ settings, dir: tmp('answered'), session: 'sesn_9', client: c, timers: false, finish: (text) => ({ text }) });
+  const got = collect(child);
+  await until(() => c.calls.includes('list'));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.ok(!got.some((m) => m.t === 'ask'), 'no stale question');
+  c.push({ id: 'q6', type: 'agent.message', content: [{ type: 'text', text: 'Ran it.' }] }, { id: 'q7', type: 'session.status_idle', stop_reason: { type: 'end_turn' } });
+  await until(() => child.closed);
+  assert.equal(got.find((m) => m.t === 'finish').result.text, 'Ran it.');
+  // Still open after a restart: asked once; answered somewhere else meanwhile: the question goes away.
+  const c2 = fakeClient({ history: [{ id: 'w1', type: 'user.message' }, { id: 'w2', type: 'agent.tool_use', name: 'bash', evaluated_permission: 'ask' }, { id: 'w3', type: 'session.status_idle', stop_reason: { type: 'requires_action' } }] });
+  const child2 = cloudRun({ settings, dir: tmp('open'), session: 'sesn_9', client: c2, timers: false, finish: () => ({}) });
+  const got2 = collect(child2);
+  await until(() => got2.some((m) => m.t === 'ask'));
+  assert.deepEqual(got2.filter((m) => m.t === 'ask').map((m) => m.id), ['w2']);
+  c2.push({ id: 'w4', type: 'user.tool_confirmation', tool_use_id: 'w2', result: 'allow' });
+  await until(() => got2.some((m) => m.t === 'ask_cancel'));
+  assert.deepEqual(got2.find((m) => m.t === 'ask_cancel'), { t: 'ask_cancel', id: 'w2' });
+  child2.detach();
+}
+// Carrying on in a session: the earlier turn's end isn't taken as this one's.
+{
+  const c = fakeClient({ history: [{ id: 'o1', type: 'user.message', content: [{ type: 'text', text: 'First' }] }, { id: 'o2', type: 'agent.message', content: [{ type: 'text', text: 'Old answer' }] }, { id: 'o3', type: 'session.status_idle', stop_reason: { type: 'end_turn' } }],
+    onSend: turn('New answer') });
+  const child = cloudRun({ settings, dir: tmp('again'), session: 'sesn_9', text: 'And now?', client: c, timers: false, finish: (text) => ({ text }) });
+  const got = collect(child);
+  await until(() => child.closed);
+  assert.equal(got.find((m) => m.t === 'finish').result.text, 'New answer');
+}
+// The task not sent yet: a dropped connection sends it again (once); a refused one fails with the reason.
+{
+  let n = 0;
+  const c = fakeClient({ onSend: turn('Done.'), failSend: (events) => (events[0].type === 'user.message' && n++ === 0 ? Object.assign(new Error('overloaded'), { status: 529 }) : null) });
+  const child = cloudRun({ settings, dir: tmp('resend'), text: 'Do it', client: c, timers: false, finish: (text) => ({ text }) });
+  const got = collect(child);
+  await until(() => child.closed, 8000);
+  assert.equal(c.sent.filter((e) => e.type === 'user.message').length, 1, 'sent once it went through');
+  assert.equal(got.find((m) => m.t === 'finish')?.result.text, 'Done.');
+  const c2 = fakeClient({ failSend: () => Object.assign(new Error('messages: text too long'), { status: 400 }) });
+  const child2 = cloudRun({ settings, dir: tmp('refused'), text: 'Do it', client: c2, timers: false, finish: () => ({}) });
+  const got2 = collect(child2);
+  await until(() => child2.closed);
+  assert.deepEqual(got2.at(-1), { t: 'end', ok: false, error: 'The cloud agent refused the task: messages: text too long' });
+}
+// In the manager: a long answer never replaces a file the cloud agent made with the same name; a waiting cloud agent
+// takes an answer before more words.
+{
+  const home = tmp('regr'), root = path.join(home, 'Jarvis');
+  let client = fakeClient({ onSend: turn(`Top line.\n${'y'.repeat(1500)}`), files: [{ id: 'f9', filename: 'answer.md', size_bytes: 9, body: 'CLOUDFILE' }] });
+  const mgr = createAgents({ fork: () => { throw new Error('no fork'); }, ui: () => {}, config: { model: async () => ({}), allowActions: () => true, cloud: async () => settings }, root, userName: 'Ken', runner: '/x', safety: { checkRead, checkWrite, checkOpen, checkLink }, home,
+    cloud: (o) => cloudRun({ ...o, client, timers: false }) });
+  const a = await mgr.start({ type: 'cloud', title: 'Answer file', brief: 'Write it up' });
+  await until(() => a.state === 'done');
+  assert.equal(fs.readFileSync(path.join(a.dir, 'files', 'answer.md'), 'utf8'), 'CLOUDFILE', 'its own file is kept');
+  assert.match(fs.readFileSync(path.join(a.dir, 'files', 'answer 2.md'), 'utf8'), /^Top line\./);
+  assert.deepEqual(a.result.files.map((f) => f.rel).sort(), ['files/answer 2.md', 'files/answer.md']);
+  assert.match(a.result.report, /files\/answer 2\.md\)$/);
+
+  client = fakeClient({ onSend: (events, cl) => { if (events[0].type === 'user.message' && cl.sent.length === 1) cl.push({ id: 'z1', type: 'agent.tool_use', name: 'bash', evaluated_permission: 'ask' }, { id: 'z2', type: 'session.status_idle', stop_reason: { type: 'requires_action' } }); } });
+  const b = await mgr.start({ type: 'cloud', title: 'Waits', brief: 'Clean up' });
+  await until(() => b.state === 'waiting');
+  await assert.rejects(mgr.steer(b.id, 'also do X'), /is waiting for Ken's yes on "The cloud agent wants to use bash\. Allow it\?": answer that first/);
+  assert.equal(client.sent.filter((e) => e.type === 'user.message').length, 1, 'nothing sent that it would refuse');
+  mgr.answer(b.id, true);
+  await until(() => client.sent.some((e) => e.type === 'user.tool_confirmation'));
+  assert.equal(b.state, 'working');
+  mgr.stopAll();
 }
 
 console.log('cloud agents tests: passed');
