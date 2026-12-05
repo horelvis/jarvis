@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AGENT_TYPES, createAgents, steersAfterTurn } from '../agents.mjs';
-import { askQuestion, cloudRun, cloudSettings, endError, safeName, sessionParams, sessionState } from '../managedagents.mjs';
+import { askQuestion, checkCloud, cloudRun, cloudSettings, endError, safeName, sessionParams, sessionState } from '../managedagents.mjs';
 import { checkLink, checkOpen, checkRead, checkWrite } from '../safety.mjs';
 
 // Cloud agents (managedagents.mjs): a background agent whose work runs in a Claude Managed Agents session.
@@ -269,6 +269,34 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   assert.equal(fs.readFileSync(path.join(a.dir, 'files', 'answer.md'), 'utf8'), long);
   assert.deepEqual(a.result.files.map((f) => f.rel), ['files/answer.md']);
   mgr.stopAll();
+}
+
+// ---------- settings: checked before saving, the key in the secret store ----------
+{
+  const ok = await checkCloud(settings, { client: { beta: { agents: { retrieve: async (id) => ({ id, name: 'Jarvis mail' }) } } } });
+  assert.deepEqual(ok, { ok: true, name: 'Jarvis mail' });
+  const refused = await checkCloud(settings, { client: { beta: { agents: { retrieve: async () => { throw Object.assign(new Error('x'), { status: 401 }); } } } } });
+  assert.match(refused.error, /Anthropic refused that API key/);
+  const missing = await checkCloud(settings, { client: { beta: { agents: { retrieve: async () => { throw Object.assign(new Error('x'), { status: 404 }); } } } } });
+  assert.equal(missing.error, "There's no agent agent_1 on that account. Copy its id from the Claude Console.");
+
+  const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  const side = src('../sidekick.mjs'), panel = src('../../../panel/panel.js'), rust = src('../../src-tauri/src/main.rs');
+  // The key goes to the OS secret store under its own name, never into settings.json; the ids and the cap do.
+  assert.match(side, /const CLOUD_SECRET = 'anthropic-cloud';/);
+  assert.match(side, /await secrets\.set\(CLOUD_SECRET, key\); config\.cloudKeySaved = true;/);
+  assert.match(side, /config\.cloudAgent = \{ agent: s\.agent, environment: s\.environment, vaults: s\.vaults, cap: s\.cap \};/);
+  assert.ok(!/config\.cloudAgent = \{[^}]*apiKey/.test(side), 'no key in the settings');
+  assert.match(side, /const r = await checkCloud\(s\);\n\s*if \(!r\.ok\) return panelNote\(r\.error, true\);/, 'checked before anything is saved');
+  assert.match(side, /m\.type === 'panel_cloudagent'/);
+  assert.match(side, /id === 'cloudkey_remove'\) cloudKeyRemove\(\)/);
+  assert.match(side, /cloud: cloudNow,/, 'the agents read it');
+  assert.match(side, /cloudAgent: \{ \.\.\.\(config\.cloudAgent \?\? \{\}\), key: !!config\.cloudKeySaved \}/, 'the panel sees whether a key is saved, never the key');
+  // The panel's form, and the page message allowed through the shell.
+  assert.match(panel, /send\(\{ type: 'panel_cloudagent', key: f\.key\.trim\(\), agent: f\.agent\.trim\(\), environment: f\.environment\.trim\(\), vaults: f\.vaults\.trim\(\), cap: f\.cap\.trim\(\) \}\)/);
+  assert.match(panel, /type: 'password'/);
+  assert.match(panel, /cloudGroup\(\)/);
+  assert.match(rust, /"panel_cloudagent"/);
 }
 
 console.log('cloud agents tests: passed');

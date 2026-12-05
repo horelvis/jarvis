@@ -31,6 +31,23 @@ export function cloudSettings(s = {}, apiKey = '') {
   return { apiKey, agent, environment, vaults, cap: Number.isFinite(cap) && cap > 0 ? Math.round(cap * 100) / 100 : null };
 }
 
+const makeClient = async (apiKey) => { const { default: Anthropic } = await import('@anthropic-ai/sdk'); return new Anthropic({ apiKey }); };
+
+/** Settings checked before they're saved: the key works and the agent exists (no session, nothing billed).
+ *  → { ok: true, name } or { error } */
+export async function checkCloud(settings, { client } = {}) {
+  try {
+    const c = client ?? (await makeClient(settings.apiKey));
+    const agent = await c.beta.agents.retrieve(settings.agent);
+    return { ok: true, name: String(agent?.name || settings.agent) };
+  } catch (e) {
+    const status = e?.status;
+    if (status === 401 || status === 403) return { error: 'Anthropic refused that API key. Copy it again from the Claude Console (platform.claude.com).' };
+    if (status === 404) return { error: `There's no agent ${settings.agent} on that account. Copy its id from the Claude Console.` };
+    return { error: `I couldn't reach Anthropic to check it (${short(e?.message ?? e, 80)}). Try again in a moment.` };
+  }
+}
+
 /** The session to create: the user's agent, environment and vaults, and the spend cap (USD, in cents) when set. */
 export function sessionParams({ agent, environment, vaults = [], cap = null }, title = '') {
   return {
@@ -196,7 +213,7 @@ export function cloudRun(opts) {
 
   (async () => {
     try {
-      if (!client) { const { default: Anthropic } = await import('@anthropic-ai/sdk'); client = new Anthropic({ apiKey: settings.apiKey }); }
+      if (!client) client = await makeClient(settings.apiKey);
       const message = text ? () => send([{ type: 'user.message', content: [{ type: 'text', text }] }]) : null;
       if (!sid) {
         const s = await client.beta.sessions.create(sessionParams(settings, title));

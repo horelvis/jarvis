@@ -312,7 +312,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       if (live) { a.state = 'stopped'; a.reason = 'Jarvis closed'; a.ended = a.ended ?? now(); a.seen = true; a.told = true; await record(a); }
       if (now() - (a.ended ?? a.started ?? 0) < 30 * 24 * 3600_000) agents.set(a.id, a);
     }
-    for (const a of agents.values()) if (isCloud(a) && a.state === 'working' && !procs.has(a.id)) attachCloud(a);
+    for (const a of agents.values()) if (isCloud(a) && a.state === 'working' && !procs.has(a.id)) await attachCloud(a);
   })().catch((e) => log('agents_load', { error: String(e.message) }));
 
   const newId = () => { for (;;) { const id = `a${Math.random().toString(36).slice(2, 5)}`; if (!agents.has(id)) return id; } };
@@ -335,7 +335,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     let md, cs = null;
     if (type === 'cloud') {
       // Its model, tools and connections are the cloud agent's own (set in the Console); here only its settings.
-      cs = config.cloud?.() ?? { error: 'cloud agents are not set up (Settings → Agents → Cloud agent)' };
+      cs = (await config.cloud?.()) ?? { error: 'cloud agents are not set up (Settings → Agents → Cloud agent)' };
       if (cs.error) throw new Error(`Can't start a cloud agent: ${cs.error}. Tell ${userName}.`);
       if (Array.isArray(inputs) && inputs.length) throw new Error("A cloud agent can't take files from this Mac: it works in the cloud. Put what it needs in the brief, or use another type.");
       md = { provider: 'anthropic', model: cs.agent, route: 'cloud' };
@@ -401,7 +401,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     const content = images.length ? [{ type: 'text', text }, ...images] : text;
     await saveState(a);
     agents.set(a.id, a);
-    if (isCloud(a)) { attachCloud(a, { settings: cs, text }); tell('launch', a); log('agent_start', { id: a.id, type: a.type, provider: md.provider, model: md.model, route: md.route, run: a.runs }); return a; }
+    if (isCloud(a)) { await attachCloud(a, { settings: cs, text }); tell('launch', a); log('agent_start', { id: a.id, type: a.type, provider: md.provider, model: md.model, route: md.route, run: a.runs }); return a; }
     spawn(a, { t: 'start', agent: { id: a.id, type: a.type, dir: a.dir, deliverTo: a.deliverTo, returns: a.returns, userName, allow: config.allowActions(), readOnly: config.readOnly?.() ?? [], hands: config.hands?.() ?? null, maxTurns: LIMITS.turns }, model: md, content });
     tell('launch', a);
     log('agent_start', { id: a.id, type: a.type, provider: md.provider, model: md.model, route: md.route, run: a.runs });
@@ -416,7 +416,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   }
   // A cloud agent: the same messages as a child process (managedagents.mjs), from its session. With no text it
   // attaches to the session it already has (after a restart); with text, it sends it there or starts one.
-  function attachCloud(a, { settings = config.cloud?.(), text = '' } = {}) {
+  async function attachCloud(a, { settings = null, text = '' } = {}) {
+    settings = settings ?? (await Promise.resolve(config.cloud?.()).catch((e) => ({ error: String(e?.message ?? e) })));
     if (!settings || settings.error) {
       Object.assign(a, { state: 'failed', reason: `Couldn't reach its cloud session: ${settings?.error ?? 'cloud agents are not set up'}`, ended: now(), told: false, workFrom: null });
       record(a).then(() => tell('fail', a));
