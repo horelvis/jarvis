@@ -84,9 +84,10 @@ export function askQuestion(e) {
   return short(`The cloud agent wants to use ${e.name ?? 'a tool'}${where}${input && input !== '{}' ? `: ${input}` : ''}. Allow it?`, 300);
 }
 
-/** A file name from the cloud, safe to save in a folder: no path, no control or reserved characters. */
+/** A file name from the cloud, safe to save in a folder: no path, no control or reserved characters. The posix
+ *  basename on every platform: Windows' own takes "c:" for a drive and drops it with the text before. */
 export function safeName(name, taken = new Set()) {
-  let base = path.basename(String(name ?? '').replace(/\\/g, '/')).replace(/[\x00-\x1f<>:"|?*]/g, '_').replace(/^\.+/, '').trim().slice(0, 120) || 'output';
+  let base = path.posix.basename(String(name ?? '').replace(/\\/g, '/')).replace(/[\x00-\x1f<>:"|?*]/g, '_').replace(/^\.+/, '').trim().slice(0, 120) || 'output';
   const ext = path.extname(base), stem = base.slice(0, base.length - ext.length);
   for (let i = 2; taken.has(base.toLowerCase()); i++) base = `${stem} ${i}${ext}`;
   taken.add(base.toLowerCase());

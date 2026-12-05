@@ -57,6 +57,10 @@ const until = async (ok, ms = 5000) => { for (const t0 = Date.now(); !ok() && Da
   assert.equal(safeName('REPORT.md', taken), 'REPORT 2.md');
   assert.equal(safeName('a:b?.txt', taken), 'a_b_.txt');
   assert.equal(safeName('...', taken), 'output');
+  // The same on Windows, where path.basename takes "a:" for a drive: a name keeps everything but its path.
+  assert.equal(safeName('c:report.txt', taken), 'c_report.txt');
+  assert.equal(safeName('C:\\Users\\x\\notes.md', taken), 'notes.md');
+  assert.equal(path.win32.basename(safeName('d:evil.txt', taken)), 'd_evil.txt', 'no drive left for Windows to read');
 }
 
 // ---------- a fake SDK client: sessions, events (list + stream), files ----------
