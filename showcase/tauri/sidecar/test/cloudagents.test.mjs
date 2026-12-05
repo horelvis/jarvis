@@ -19,6 +19,11 @@ const until = async (ok, ms = 5000) => { for (const t0 = Date.now(); !ok() && Da
   assert.match(cloudSettings({ agent: 'agent_1' }, 'k').error, /no environment id/);
   assert.match(cloudSettings({ agent: 'agent_1', environment: 'env_1', vaults: ['nope'] }, 'k').error, /"nope" isn't a vault id/);
   assert.equal(cloudSettings({ agent: 'agent_1', environment: 'env_1', cap: '0' }, 'k').cap, null, 'no cap: no budget');
+  // A cap the way people type it is read; one that can't be read is refused, never dropped while saving.
+  const capOf = (cap) => cloudSettings({ agent: 'agent_1', environment: 'env_1', cap }, 'k');
+  for (const [typed, want] of [['$5', 5], ['5,50', 5.5], ['5 USD', 5], ['US$ 2.25', 2.25], ['7$', 7], ['3 dollars', 3], [12, 12], ['', null]]) assert.equal(capOf(typed).cap, want, `cap ${typed}`);
+  for (const typed of ['five', '-3', '5..5', '1,000.50', '0.001']) assert.match(capOf(typed).error ?? '', /spend cap/, `refused: ${typed}`);
+  assert.equal(capOf('five').error, 'the spend cap "five" isn\'t an amount in US dollars (write it like 5 or 5.50)');
   // The session: the user's ids as they pasted them (S2), and the cap as a budget in cents.
   assert.deepEqual(sessionParams(ok, 'Mail check'), {
     agent: { type: 'agent', id: 'agent_013g98' }, environment_id: 'env_01Gt', vault_ids: ['vlt_011C', 'vlt_2'], title: 'Mail check',

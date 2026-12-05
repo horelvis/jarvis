@@ -18,17 +18,33 @@ const BEAT_MS = 15_000, RETRY_MS = [2000, 5000, 10_000, 30_000], OUTPUT_MAX = 50
 // The cloud agent's tools, shown with the glyphs the local ones use (agents.mjs GLYPH).
 const TOOL_NAMES = { bash: 'run_command', write: 'write_file', edit: 'write_file', read: 'read_file', glob: 'list_files', grep: 'search_files', web_search: 'web_search', web_fetch: 'web_fetch' };
 
+/** A spend cap as typed ("5", "$5", "5,50", "5 USD"): dollars rounded to cents, null for none (empty or 0), or why
+ *  it can't be read. Never dropped quietly: an unreadable cap would run sessions with no limit. */
+export function parseCap(raw) {
+  if (typeof raw === 'number') raw = String(raw);
+  const typed = String(raw ?? '').trim();
+  if (!typed) return { cap: null };
+  const t = typed.replace(/^(?:US)?\$\s*/i, '').replace(/\s*(?:US\$|\$|USD|dollars?)$/i, '').trim().replace(/^(\d+),(\d{1,2})$/, '$1.$2');
+  const n = /^\d+(?:\.\d+)?$/.test(t) ? Number(t) : NaN;
+  if (!Number.isFinite(n)) return { error: `the spend cap "${typed}" isn't an amount in US dollars (write it like 5 or 5.50)` };
+  if (n === 0) return { cap: null };
+  const cap = Math.round(n * 100) / 100;
+  if (cap < 0.01) return { error: 'the spend cap must be at least $0.01' };
+  return { cap };
+}
+
 /** Settings → what a session needs, or why it can't start. ids: agent_…, env_…, vlt_… as the Console shows them. */
 export function cloudSettings(s = {}, apiKey = '') {
   const agent = String(s.agent ?? '').trim(), environment = String(s.environment ?? '').trim();
   const vaults = (Array.isArray(s.vaults) ? s.vaults : String(s.vaults ?? '').split(/[\s,]+/)).map((v) => String(v).trim()).filter(Boolean);
-  const cap = Number(s.cap);
+  const cap = parseCap(s.cap);
   if (!apiKey) return { error: 'no Anthropic API key is saved for cloud agents (Settings → Agents → Cloud agent)' };
   if (!/^agent_[A-Za-z0-9]+$/.test(agent)) return { error: 'no cloud agent id is set (Settings → Agents → Cloud agent)' };
   if (!/^env_[A-Za-z0-9]+$/.test(environment)) return { error: 'no environment id is set for the cloud agent (Settings → Agents → Cloud agent)' };
   const bad = vaults.find((v) => !/^vlt_[A-Za-z0-9]+$/.test(v));
   if (bad) return { error: `"${bad}" isn't a vault id (they start with vlt_)` };
-  return { apiKey, agent, environment, vaults, cap: Number.isFinite(cap) && cap > 0 ? Math.round(cap * 100) / 100 : null };
+  if (cap.error) return { error: cap.error };
+  return { apiKey, agent, environment, vaults, cap: cap.cap };
 }
 
 const makeClient = async (apiKey) => { const { default: Anthropic } = await import('@anthropic-ai/sdk'); return new Anthropic({ apiKey }); };
