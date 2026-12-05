@@ -289,7 +289,8 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   const missing = await checkCloud(settings, { client: { beta: { agents: { retrieve: async () => { throw Object.assign(new Error('x'), { status: 404 }); } } } } });
   assert.equal(missing.error, "There's no agent agent_1 on that account. Copy its id from the Claude Console.");
 
-  const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  // Line endings as git checks them out on Windows (CRLF) don't change what the source says.
+  const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const side = src('../sidekick.mjs'), panel = src('../../../panel/panel.js'), rust = src('../../src-tauri/src/main.rs');
   // The key goes to the OS secret store under its own name, never into settings.json; the ids and the cap do.
   assert.match(side, /const CLOUD_SECRET = 'anthropic-cloud';/);
