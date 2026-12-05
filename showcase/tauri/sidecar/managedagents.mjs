@@ -1,0 +1,214 @@
+// Cloud agents: a background agent whose work runs in an Anthropic-hosted session (Claude Managed Agents, beta
+// managed-agents-2026-04-01), on the agent, environment and vaults set in Settings. It keeps going while Jarvis is
+// closed: the session id is kept in the agent's .agent.json and Jarvis attaches to it again on the next start.
+//
+// cloudRun() returns an object shaped like the child process agentrun.mjs runs in (send, kill, connected, 'message'
+// and 'close' events), so agents.mjs drives it with the same code as every other agent:
+//   out: { t: 'session', id } (new, cloud only), 'beat', 'tick', { t: 'tool', name }, { t: 'plan', text },
+//        { t: 'ask', id, question }, { t: 'finish', result }, { t: 'end', ok, error }
+//   in:  { t: 'reply', id, value } (a yes/no for a paused tool call), { t: 'steer', text } (another message)
+//   kill('SIGTERM') interrupts the session; kill('SIGKILL') lets go at once; detach() lets go and leaves it running.
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const CLOUD_BETA = 'managed-agents-2026-04-01';
+const BEAT_MS = 15_000, RETRY_MS = [2000, 5000, 10_000, 30_000], OUTPUT_MAX = 50 << 20, OUTPUTS = 20;
+
+// The cloud agent's tools, shown with the glyphs the local ones use (agents.mjs GLYPH).
+const TOOL_NAMES = { bash: 'run_command', write: 'write_file', edit: 'write_file', read: 'read_file', glob: 'list_files', grep: 'search_files', web_search: 'web_search', web_fetch: 'web_fetch' };
+
+/** Settings → what a session needs, or why it can't start. ids: agent_…, env_…, vlt_… as the Console shows them. */
+export function cloudSettings(s = {}, apiKey = '') {
+  const agent = String(s.agent ?? '').trim(), environment = String(s.environment ?? '').trim();
+  const vaults = (Array.isArray(s.vaults) ? s.vaults : String(s.vaults ?? '').split(/[\s,]+/)).map((v) => String(v).trim()).filter(Boolean);
+  const cap = Number(s.cap);
+  if (!apiKey) return { error: 'no Anthropic API key is saved for cloud agents (Settings → Agents → Cloud agent)' };
+  if (!/^agent_[A-Za-z0-9]+$/.test(agent)) return { error: 'no cloud agent id is set (Settings → Agents → Cloud agent)' };
+  if (!/^env_[A-Za-z0-9]+$/.test(environment)) return { error: 'no environment id is set for the cloud agent (Settings → Agents → Cloud agent)' };
+  const bad = vaults.find((v) => !/^vlt_[A-Za-z0-9]+$/.test(v));
+  if (bad) return { error: `"${bad}" isn't a vault id (they start with vlt_)` };
+  return { apiKey, agent, environment, vaults, cap: Number.isFinite(cap) && cap > 0 ? Math.round(cap * 100) / 100 : null };
+}
+
+/** The session to create: the user's agent, environment and vaults, and the spend cap (USD, in cents) when set. */
+export function sessionParams({ agent, environment, vaults = [], cap = null }, title = '') {
+  return {
+    agent: { type: 'agent', id: agent }, environment_id: environment,
+    ...(vaults.length ? { vault_ids: vaults } : {}),
+    ...(title ? { title: String(title).slice(0, 120) } : {}),
+    ...(cap ? { budget: { type: 'limit', max_list_cost: { amount: String(Math.round(cap * 100)), currency: 'USD' } } } : {}),
+  };
+}
+
+const textOf = (content) => (Array.isArray(content) ? content : []).filter((b) => b?.type === 'text').map((b) => b.text).join('\n').trim();
+const short = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+
+/** The question shown for a tool call that waits for the user's yes. */
+export function askQuestion(e) {
+  const where = e.type === 'agent.mcp_tool_use' && e.mcp_server_name ? ` on ${e.mcp_server_name}` : '';
+  const input = e.input && typeof e.input === 'object' ? JSON.stringify(e.input) : '';
+  return short(`The cloud agent wants to use ${e.name ?? 'a tool'}${where}${input && input !== '{}' ? `: ${input}` : ''}. Allow it?`, 300);
+}
+
+/** A file name from the cloud, safe to save in a folder: no path, no control or reserved characters. */
+export function safeName(name, taken = new Set()) {
+  let base = path.basename(String(name ?? '').replace(/\\/g, '/')).replace(/[\x00-\x1f<>:"|?*]/g, '_').replace(/^\.+/, '').trim().slice(0, 120) || 'output';
+  const ext = path.extname(base), stem = base.slice(0, base.length - ext.length);
+  for (let i = 2; taken.has(base.toLowerCase()); i++) base = `${stem} ${i}${ext}`;
+  taken.add(base.toLowerCase());
+  return base;
+}
+
+/**
+ * Where a session stands, from its events in order: the text the agent wrote since the last message it was sent,
+ * the tool calls waiting for a yes, and how its last turn ended (null while it works).
+ */
+export function sessionState(events) {
+  let texts = [], asks = new Map(), end = null;
+  for (const e of events) {
+    if (e.type === 'user.message') { texts = []; end = null; }
+    else if (e.type === 'agent.message') { const t = textOf(e.content); if (t) texts.push(t); }
+    else if ((e.type === 'agent.tool_use' || e.type === 'agent.mcp_tool_use') && e.evaluated_permission === 'ask') asks.set(e.id, e);
+    else if (e.type === 'user.tool_confirmation') asks.delete(e.tool_use_id);
+    else if (e.type === 'session.status_running') end = null;
+    else if (e.type === 'session.status_idle' && e.stop_reason?.type !== 'requires_action') end = e.stop_reason?.type ?? 'end_turn';
+    else if (e.type === 'session.status_terminated') end = 'terminated';
+  }
+  return { text: texts.join('\n\n'), asks: [...asks.values()], end };
+}
+
+/** Why a turn that ended this way isn't a result, or null when it is one. */
+export function endError(end, cap) {
+  if (end === 'end_turn') return null;
+  if (end === 'budget_reached') return `Reached its spend cap${cap ? ` ($${cap})` : ''}`;
+  if (end === 'retries_exhausted') return 'The cloud session failed (it ran out of retries)';
+  if (end === 'terminated') return 'The cloud session ended';
+  return `The cloud session stopped (${end})`;
+}
+
+/**
+ * Run (or attach to) a cloud agent's session.
+ * opts: settings (cloudSettings), dir (the agent's folder), title, text (the message to send; none when attaching),
+ *   session (an existing session id: carry on in it, or attach), outputs (ids of files already saved),
+ *   finish(text, files) → result (agents.mjs builds it with checkFinish), client (an Anthropic SDK client, made from
+ *   the key when left out), log, timers (for tests).
+ */
+export function cloudRun(opts) {
+  const { settings, dir, title = '', text = '', finish, log = () => {}, outputs = [] } = opts;
+  const child = new EventEmitter();
+  let client = opts.client, sid = opts.session ?? null, stream = null, closed = false, interrupted = false, attempt = 0;
+  const seen = new Set(), history = [], saved = new Set(outputs);
+  const emit = (m) => { if (!closed) child.emit('message', m); };
+  const beat = setInterval(() => emit({ t: 'beat' }), BEAT_MS); beat.unref?.();
+  const close = () => {
+    if (closed) return; closed = true; child.connected = false; clearInterval(beat);
+    try { stream?.controller?.abort(); } catch {}
+    setImmediate(() => child.emit('close', 0, null));
+  };
+  const fail = (error) => { emit({ t: 'end', ok: false, error }); close(); };
+  const send = (events) => client.beta.sessions.events.send(sid, { events });
+  child.connected = true;
+
+  child.send = (m) => {
+    if (closed || !sid) return;
+    if (m?.t === 'reply') send([{ type: 'user.tool_confirmation', tool_use_id: m.id, result: m.value ? 'allow' : 'deny', ...(m.value ? {} : { deny_message: 'The user said no.' }) }]).catch((e) => log('cloud_send', { error: String(e.message) }));
+    else if (m?.t === 'steer') send([{ type: 'user.message', content: [{ type: 'text', text: String(m.text) }] }]).catch((e) => log('cloud_send', { error: String(e.message) }));
+  };
+  child.kill = (signal = 'SIGTERM') => {
+    if (closed) return true;
+    if (signal === 'SIGKILL' || !sid) { close(); return true; }
+    interrupted = true;
+    send([{ type: 'user.interrupt' }]).catch(() => close());
+    return true;
+  };
+  // Jarvis is closing: stop following, leave the session running in the cloud.
+  child.detach = () => { closed = true; child.connected = false; clearInterval(beat); try { stream?.controller?.abort(); } catch {} };
+
+  // A paused tool call becomes a yes/no on the agent's row; a custom tool Jarvis can't run is answered so it moves on.
+  function handle(e) {
+    history.push(e);
+    if (e.type === 'agent.message') { const t = textOf(e.content); if (t) emit({ t: 'plan', text: short(t.split('\n')[0], 60) }); emit({ t: 'tick' }); }
+    else if (e.type === 'agent.tool_use' || e.type === 'agent.mcp_tool_use') {
+      emit({ t: 'tool', name: TOOL_NAMES[e.name] ?? (e.type === 'agent.mcp_tool_use' ? 'run_command' : e.name) });
+      if (e.evaluated_permission === 'ask') emit({ t: 'ask', id: e.id, question: askQuestion(e) });
+    } else if (e.type === 'agent.custom_tool_use') {
+      send([{ type: 'user.custom_tool_result', custom_tool_use_id: e.id, is_error: true, content: [{ type: 'text', text: "Jarvis can't run custom tools for a cloud agent. Carry on without it." }] }]).catch(() => {});
+    } else emit({ t: 'tick' });
+  }
+  // Done for this turn: idle (not waiting on a yes) or terminated.
+  const over = (e) => e.type === 'session.status_terminated' || (e.type === 'session.status_idle' && e.stop_reason?.type !== 'requires_action');
+
+  async function settle() {
+    const st = sessionState(history);
+    if (interrupted) { emit({ t: 'end', ok: false, error: 'Stopped' }); close(); return; }
+    const err = endError(st.end, settings.cap);
+    if (err) return fail(err);
+    const files = await download().catch((e) => { log('cloud_outputs', { error: String(e.message) }); return []; });
+    emit({ t: 'finish', result: finish(st.text, files) });
+    emit({ t: 'end', ok: true });
+    close();
+  }
+  // Files the agent wrote to its outputs folder, saved in files/ (each once, across runs).
+  async function download() {
+    const list = async () => { const out = []; for await (const f of client.beta.files.list({ scope_id: sid, betas: [CLOUD_BETA] })) out.push(f); return out; };
+    let files = await list();
+    if (!files.length && opts.timers !== false) { await new Promise((r) => setTimeout(r, 2000)); files = await list(); } // they show up a moment after idle
+    const into = path.join(dir, 'files'), taken = new Set(await fs.promises.readdir(into).then((n) => n.map((x) => x.toLowerCase()), () => [])), got = [];
+    for (const f of files.filter((x) => !saved.has(x.id)).slice(0, OUTPUTS)) {
+      if (Number(f.size_bytes) > OUTPUT_MAX) continue;
+      const r = await client.beta.files.download(f.id, { betas: [CLOUD_BETA] });
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > OUTPUT_MAX) continue;
+      const name = safeName(f.filename, taken);
+      await fs.promises.mkdir(into, { recursive: true });
+      await fs.promises.writeFile(path.join(into, name), buf, { flag: 'wx' });
+      saved.add(f.id); got.push({ id: f.id, rel: `files/${name}` });
+    }
+    return got;
+  }
+
+  // Follow the session: open the stream first, then read what already happened (lossless), then tail it.
+  async function follow(kickoff) {
+    while (!closed) {
+      try {
+        stream = await client.beta.sessions.events.stream(sid);
+        if (kickoff) { const k = kickoff; kickoff = null; await k(); }
+        for await (const e of client.beta.sessions.events.list(sid)) { if (seen.has(e.id)) continue; seen.add(e.id); handle(e); }
+        if (sessionState(history).end && !interrupted) return settle();
+        for await (const e of stream) {
+          if (closed) return;
+          if (!seen.has(e.id)) { seen.add(e.id); handle(e); }
+          if (over(e)) return settle();
+        }
+        if (closed) return;
+      } catch (e) {
+        if (closed) return;
+        const status = e?.status;
+        if (status === 401 || status === 403) return fail('The Anthropic API key was refused (check it in Settings → Agents → Cloud agent)');
+        if (status === 404) return fail('The cloud session is gone');
+        log('cloud_stream', { error: String(e?.message ?? e), status: status ?? null });
+      }
+      // The connection dropped: try again, a little later each time (the session goes on meanwhile).
+      await new Promise((r) => setTimeout(r, RETRY_MS[Math.min(attempt++, RETRY_MS.length - 1)]));
+    }
+  }
+
+  (async () => {
+    try {
+      if (!client) { const { default: Anthropic } = await import('@anthropic-ai/sdk'); client = new Anthropic({ apiKey: settings.apiKey }); }
+      const message = text ? () => send([{ type: 'user.message', content: [{ type: 'text', text }] }]) : null;
+      if (!sid) {
+        const s = await client.beta.sessions.create(sessionParams(settings, title));
+        sid = s.id; emit({ t: 'session', id: sid });
+      }
+      await follow(message);
+    } catch (e) {
+      const status = e?.status;
+      fail(status === 401 || status === 403 ? 'The Anthropic API key was refused (check it in Settings → Agents → Cloud agent)'
+        : status === 404 ? 'The cloud agent or environment in Settings wasn\'t found'
+        : `Couldn't reach the cloud agent: ${short(e?.message ?? e, 100)}`);
+    }
+  })();
+  return child;
+}
