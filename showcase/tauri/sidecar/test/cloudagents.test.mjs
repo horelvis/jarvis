@@ -218,6 +218,8 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   assert.match(client.sent[0].content[0].text, /Check my email and tell me what is urgent today\./);
   assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, '.agent.json'), 'utf8')).cloud.session, 'sesn_1', 'its session id is kept');
   assert.equal(mgr.news()[0]?.id, a.id, 'its answer is news for the chat');
+  // The row hears of it once its record is written, which can take a moment on a slow disk (CI).
+  await until(() => events.some((e) => e.type === 'done'));
   assert.equal(events.find((e) => e.type === 'done')?.agent.id, a.id);
 
   // Carrying on: the same session (it remembers), a new message.
