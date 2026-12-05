@@ -57,6 +57,7 @@ import { SLOTS, isSetting, resolveEffort } from './effort.mjs';
 import { pickNotch } from './notch.mjs';
 import { DEFAULT_VOICE, FISH_CHOICES } from './fish.mjs';
 import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
+import { checkCloud, cloudSettings } from './managedagents.mjs';
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
@@ -274,6 +275,35 @@ async function voiceKey(id) {
   return shared ? [shared, 'shared'] : [null, false];
 }
 const secrets = createSecrets({ hands: process.env.JARVIS_HANDS || '', dataDir: DATA_DIR });
+// Cloud agents (managedagents.mjs): an Anthropic API key of their own in the secret store (only read once one was
+// saved, as with the voice keys), and the agent, environment and vault ids and the spend cap in settings.
+const CLOUD_SECRET = 'anthropic-cloud';
+const cloudKey = () => (config.cloudKeySaved ? secrets.get(CLOUD_SECRET).catch(() => null) : Promise.resolve(null));
+const cloudNow = async () => cloudSettings(config.cloudAgent ?? {}, (await cloudKey()) ?? '');
+// The panel's Cloud agent form: checked with Anthropic (the key works, the agent exists) before anything is saved.
+async function cloudAgentSave(m) {
+  const key = typeof m.key === 'string' ? m.key.trim() : '';
+  if (key && !/^[\x21-\x7e]{20,300}$/.test(key)) return panelNote("That doesn't look like an Anthropic API key. Copy it again from the Claude Console.", true);
+  const ids = { agent: String(m.agent ?? '').trim().slice(0, 100), environment: String(m.environment ?? '').trim().slice(0, 100), vaults: String(m.vaults ?? '').slice(0, 1000), cap: String(m.cap ?? '').trim().slice(0, 12) };
+  const s = cloudSettings(ids, key || (await cloudKey()) || '');
+  if (s.error) return panelNote(`Not saved: ${s.error}.`, true);
+  const r = await checkCloud(s);
+  if (!r.ok) return panelNote(r.error, true);
+  if (key) {
+    try { await secrets.set(CLOUD_SECRET, key); config.cloudKeySaved = true; } catch (e) {
+      const p = problem('key', e, { store: KEY_STORE });
+      return panelNote(p.text, true, p);
+    }
+  }
+  config.cloudAgent = { agent: s.agent, environment: s.environment, vaults: s.vaults, cap: s.cap };
+  saveConfig(); menu();
+  panelNote(`Saved. The cloud agent “${r.name}” is ready: ask me to send a cloud agent.`);
+}
+async function cloudKeyRemove() {
+  try { await secrets.delete(CLOUD_SECRET); } catch { return panelNote(`I couldn't remove the key${MAC ? ' from your Keychain' : LINUX ? ' from your keyring' : ''}. Try again in a moment.`, true); }
+  config.cloudKeySaved = false; saveConfig(); menu();
+  panelNote('The cloud agent key is removed.');
+}
 let voiceProblemAt = 0;
 // Beats made on this computer (a Gemini voice's, or a Fish voice the app doesn't ship) are kept, so each voice
 // and model's are only made once.
@@ -750,6 +780,7 @@ const agents = createAgents({
     open: (p) => (process.platform === 'win32' ? winOpen(p) : new Promise((r) => execFile(MAC ? 'open' : 'xdg-open', [p], () => r()))),
     reveal: async (p) => reveal(p),
     hands: handsPolicy, // an operator agent acts in protected apps at the level set when it starts
+    cloud: cloudNow, // a cloud agent's key and ids (managedagents.mjs)
   },
 });
 tools.push(...agents.tools);
@@ -2435,6 +2466,7 @@ function panelState() {
     look: config.look ?? DEFAULT_LOOK, looks: LOOKS.map(([id, label]) => [id, label]), name: lookName(),
     size: sizeNow(), sizes: SIZES,
     voiceMode: voiceModeOf(config), liveProvider: liveProviderOf(config).id, liveProviders: Object.values(LIVE_PROVIDERS).map((p) => ({ id: p.id, label: p.label, key: p.keyFrom, images: p.images })), replies: VOICE_ON() ? 'voice' : 'text', tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
+    cloudAgent: { ...(config.cloudAgent ?? {}), key: !!config.cloudKeySaved },
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
@@ -2703,6 +2735,7 @@ async function onMenu(id, via) {
   }
   else if (id === 'fishkey') voiceKeyLogin({ provider: 'fish' });
   else if (id === 'fishkey_remove') removeVoiceKey('fish');
+  else if (id === 'cloudkey_remove') cloudKeyRemove();
   else if (id === 'geminikey') voiceKeyLogin({ provider: 'gemini' });
   else if (id === 'geminikey_remove') removeVoiceKey('gemini');
   else if (id.startsWith('tts:')) setTts(id.slice(4));
@@ -3111,6 +3144,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   } else if (m.type === 'panel_local_add' && typeof m.label === 'string' && typeof m.baseUrl === 'string') {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
+  else if (m.type === 'panel_cloudagent') cloudAgentSave(m).catch((e) => { console.error('cloud agent', e); panelNote(`Couldn't save the cloud agent: ${e.message}`, true); });
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
   else if (m.type === 'ui_ready') {
     retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say(`${notes.join(' ')} Do it on the Model page in ${PANEL}.`, 'concerned'); } });

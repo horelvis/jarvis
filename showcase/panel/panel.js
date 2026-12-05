@@ -1008,6 +1008,38 @@
     const d = new Date(t), today = d.toDateString() === new Date().toDateString();
     return `Started ${d.toLocaleString([], today ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`;
   };
+  // A cloud agent (Claude Managed Agents, sidecar managedagents.mjs): the agent, environment and vaults made in the
+  // Claude Console, an Anthropic API key and a spend cap per task. The sidecar checks them with Anthropic before saving;
+  // the key goes to the Keychain and never comes back here (only whether one is saved).
+  const CLOUD = 'cloud-agent';
+  function cloudGroup() {
+    const c = state.cloudAgent ?? {}, open = ui.key === CLOUD, ready = !!(c.key && c.agent && c.environment);
+    if (!open) ui.cloud = null;
+    else if (!ui.cloud) ui.cloud = { key: '', agent: c.agent ?? '', environment: c.environment ?? '', vaults: (c.vaults ?? []).join(', '), cap: c.cap != null ? String(c.cap) : '' };
+    const f = ui.cloud;
+    const field = (id, prop, label, o = {}) => el('span', { className: 'px field' }, el('input', {
+      id, value: f[prop], 'aria-label': label, placeholder: o.placeholder ?? label, type: o.type ?? 'text', autocomplete: 'off', spellcheck: false, maxLength: o.max ?? 200,
+      on: { input: (e) => { f[prop] = e.target.value; }, keydown: (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } } } }));
+    const save = () => {
+      if (!f.key.trim() && !c.key) return $(`${CLOUD}-key`)?.focus();
+      if (!f.agent.trim()) return $(`${CLOUD}-agent`)?.focus();
+      if (!f.environment.trim()) return $(`${CLOUD}-env`)?.focus();
+      send({ type: 'panel_cloudagent', key: f.key.trim(), agent: f.agent.trim(), environment: f.environment.trim(), vaults: f.vaults.trim(), cap: f.cap.trim() });
+      f.key = '';
+    };
+    return group('Cloud agent', 'Works in Anthropic’s cloud on an agent you made in the Claude Console, with its own tools and connections. It keeps going while this Mac is off.', null,
+      el('div', { className: 'setting' },
+        el('span', {}, ready ? `Set up: ${c.agent}` : 'Not set up',
+          el('small', { className: 'wrap', textContent: ready ? (c.cap ? `Up to $${c.cap} per task.` : 'No spend cap per task.') : 'Needs an Anthropic API key and the agent’s and environment’s ids.' })),
+        el('span', { className: 'row-btns' },
+          link(open ? 'Cancel' : ready ? 'Change' : 'Set up', () => toggleKey(CLOUD), { k: `addkey:${CLOUD}`, aria: open ? 'Cancel the cloud agent setup' : 'Set up the cloud agent' }),
+          c.key && !open ? armed('Remove key', 'Confirm', 'cloudkey_remove', 'cloudkey_remove', 'Remove the cloud agent’s API key') : null)),
+      open ? el('div', { className: 'addserver', 'data-anim': `key-${CLOUD}` },
+        el('div', { className: 'keyform' }, field(`${CLOUD}-key`, 'key', 'Anthropic API key', { type: 'password', placeholder: c.key ? 'API key (saved: type a new one to replace it)' : 'Anthropic API key', max: 300 })),
+        el('div', { className: 'keyform' }, field(`${CLOUD}-agent`, 'agent', 'Agent id', { placeholder: 'agent_…', max: 100 }), field(`${CLOUD}-env`, 'environment', 'Environment id', { placeholder: 'env_…', max: 100 })),
+        el('div', { className: 'keyform' }, field(`${CLOUD}-vaults`, 'vaults', 'Vault ids, separated by commas', { placeholder: 'vlt_… (optional)', max: 1000 }), field(`${CLOUD}-cap`, 'cap', 'Spend cap per task, in US dollars', { placeholder: 'Cap per task, $ (optional)', max: 12 })),
+        el('div', { className: 'keyform' }, btn('Save', save, { k: `save:${CLOUD}` }))) : null);
+  }
   function agentsTab() {
     const list = state.agents ?? [];
     if (ui.report && !list.some((a) => a.id === ui.report.id)) ui.report = null;
@@ -1026,9 +1058,10 @@
     return {
       body: [group(null, 'Helpers that work on their own, each in its own folder.', null),
         state.actions ? null : el('div', { className: 'setting' },
-          el('span', {}, 'Agents need Allow file edits & commands', el('small', { className: 'wrap', textContent: 'Without it they can’t start.' })),
+          el('span', {}, 'Agents need Allow file edits & commands', el('small', { className: 'wrap', textContent: 'Without it only a cloud agent can start.' })),
           link('Open General', () => show('general'), { k: 'agents-general', aria: 'Open the General page to allow file edits and commands' })),
-        el('div', { className: 'group paged' }, box)],
+        el('div', { className: 'group paged' }, box),
+        cloudGroup()],
       foot: foot(btn('New agent', () => act('askagent', true), { k: 'askagent' }), nav),
     };
   }
