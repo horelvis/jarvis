@@ -1,133 +1,149 @@
-/* The panel that opens from the menu bar or tray icon. Built on the setup guide's stylesheet (fonts, colours,
-   pixel frames, buttons, switches, fields), so it's the same LED-panel world; this file only lays it out.
-   One accent fill per view: the header's update button when there is one, otherwise Ask. */
+/* The panel that opens from the menu bar or tray icon. Built on the setup guide's stylesheet (fonts, colours, glass
+   surfaces, buttons, switches, fields), so it's the same Liquid Glass world; this file only lays it out.
+   One teal-lit fill per view: the header's update button when there is one, otherwise Ask. */
 :root {
   --gut: 16px;      /* the one inline gutter: header, pages and note */
   --step: 10px;     /* gap inside a group */
   --group: 22px;    /* gap between groups */
   /* Type scale, four steps: the title, section heads, everything you read (descriptions, rows, empty
      states), and the small print (dates, hints, timestamps, labels, buttons). */
-  --t-head: 13px; --t-body: 12px; --t-small: 11px;
-  /* Motion: the CRT switch-on when it opens, and the switch-off when it closes (main.rs waits --shut). */
-  --open: 240ms; --shut: 150ms;
+  --t-head: 14px; --t-body: 13px; --t-small: 11.5px;
+  /* Motion: the panel materializes when it opens, and fades back when it closes (main.rs waits --shut). */
+  --open: 280ms; --shut: 150ms;
+  /* Its corner: the same curve main.rs cuts the native material to (PANEL_RADIUS). */
+  --frame-r: 26px;
 }
 /* The window is transparent and so is the page; the frame is its own box (a body background would be
-   painted across the whole window), so the panel can switch on and off as its own shape. */
+   painted across the whole window). */
 html, body { height: 100%; background: transparent; }
 .frame {
   height: 100%; display: flex; flex-direction: column; overflow: hidden;
-  background:
-    radial-gradient(circle at 50% 50%, rgba(80, 210, 190, 0.07) 0.9px, transparent 1.3px) 0 0 / 8px 8px,
-    var(--bg);
+  border-radius: var(--frame-r);
+  /* Without the native material behind (Linux): smoked glass of its own. */
+  background: radial-gradient(140% 70% at 20% 0%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 55%), #16191d;
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.3), inset -1px -1px 0 rgba(255, 255, 255, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
   color: var(--ink);
-  border: 1px solid var(--line-hi);
   transform-origin: 50% 0;
 }
+/* Over the native material (macOS, Windows): only a light tint and the rim; the desktop shows through, blurred. */
+html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 55%), var(--tint); }
 /* Above the icon (a taskbar at the bottom): it opens from its bottom edge. */
 .frame.from-bottom { transform-origin: 50% 100%; }
 
-/* Opening: a bright line at the icon's edge that opens out into the panel, like a CRT switching on. */
-.frame.opening { animation: crt-on var(--open) steps(8, end) both; }
-@keyframes crt-on {
-  0% { transform: scaleY(0.012); filter: brightness(2.6); opacity: 0.4; }
-  40% { transform: scaleY(1.01); filter: brightness(1.5); opacity: 1; }
-  100% { transform: none; filter: none; opacity: 1; }
+/* Opening: the glass materializes from the icon's edge, its blur and scale settling together (critically damped). */
+.frame.opening { animation: glass-in var(--open) var(--ease) both; }
+@keyframes glass-in {
+  from { transform: scale(0.96); filter: blur(8px); opacity: 0; }
+  to { transform: none; filter: none; opacity: 1; }
 }
-/* Closing: it folds back into the line and goes dark. */
-.frame.shutting { animation: crt-off var(--shut) steps(5, end) both; pointer-events: none; }
-@keyframes crt-off {
-  0% { transform: none; filter: none; opacity: 1; }
-  60% { transform: scaleY(0.012); filter: brightness(2.6); opacity: 1; }
-  100% { transform: scaleY(0.012) scaleX(0); opacity: 0; }
+/* Closing: back toward the icon, quicker than it came (the window fades with it on macOS). */
+.frame.shutting { animation: glass-out var(--shut) cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
+@keyframes glass-out {
+  from { transform: none; filter: none; opacity: 1; }
+  to { transform: scale(0.98); filter: blur(4px); opacity: 0; }
 }
 .frame.shut { opacity: 0; }
 
-/* Rows dissolve in through an LED dither, one after another from top to bottom, and nothing slides: a
-   quarter of the dots, then half (a checkerboard), then three quarters, then the whole row. --i: the row's
-   place, set by panel.js (capped, so a long list doesn't wait). */
-:root {
-  --d1: conic-gradient(#000 0 25%, transparent 0);
-  --d2: conic-gradient(#000 0 25%, transparent 0 50%, #000 0 75%, transparent 0);
-  --d3: conic-gradient(transparent 0 25%, #000 0);
-}
-.pane.enter > *, .pane.enter .list > li { animation: dissolve-in 200ms step-end both; animation-delay: calc(var(--i, 0) * 26ms); }
+/* Rows fade in one after another from top to bottom, rising a few pixels. --i: the row's place, set by panel.js
+   (capped, so a long list doesn't wait). */
+.pane.enter > *, .pane.enter .list > li { animation: dissolve-in 260ms var(--ease) both; animation-delay: calc(var(--i, 0) * 22ms); }
 @keyframes dissolve-in {
-  0% { opacity: 0; }
-  25% { opacity: 1; -webkit-mask: var(--d1) 0 0 / 2px 2px; mask: var(--d1) 0 0 / 2px 2px; }
-  50% { opacity: 1; -webkit-mask: var(--d2) 0 0 / 2px 2px; mask: var(--d2) 0 0 / 2px 2px; }
-  75% { opacity: 1; -webkit-mask: var(--d3) 0 0 / 2px 2px; mask: var(--d3) 0 0 / 2px 2px; }
-  100% { opacity: 1; -webkit-mask: none; mask: none; }
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
-/* A row being taken away (removed, forgotten, done, dropped) dissolves out the same way, then the list closes up. */
-.list > li.leaving { animation: dissolve-out 200ms step-end both; pointer-events: none; }
+/* A row being taken away (removed, forgotten, done, dropped) fades out, then the list closes up. */
+.list > li.leaving { animation: dissolve-out 180ms ease-in both; pointer-events: none; }
 .list > li.gone { display: none; }
-@keyframes dissolve-out {
-  0% { -webkit-mask: var(--d3) 0 0 / 2px 2px; mask: var(--d3) 0 0 / 2px 2px; }
-  33% { -webkit-mask: var(--d2) 0 0 / 2px 2px; mask: var(--d2) 0 0 / 2px 2px; }
-  67% { -webkit-mask: var(--d1) 0 0 / 2px 2px; mask: var(--d1) 0 0 / 2px 2px; }
-  100% { opacity: 0; }
-}
+@keyframes dissolve-out { to { opacity: 0; transform: scale(0.98); } }
 
-/* ---------- header: who, and what it's doing right now ---------- */
-.head { display: flex; align-items: center; gap: 8px; padding: 6px var(--gut) 6px 4px; }
+/* ---------- header: a capsule toolbar floating over the glass — who, what it's doing, updates, language, Quit ---------- */
+.head {
+  display: flex; align-items: center; gap: 6px; margin: 10px 10px 8px; padding: 2px 12px 2px 0;
+  border-radius: 28px; background: var(--chip);
+  box-shadow: var(--spec), inset 0 0 0 1px var(--line), 0 6px 18px rgba(0, 0, 0, 0.18);
+}
 .head-text { min-width: 0; flex: 1; display: grid; }
 /* Jarvis stands on a small LED pad, like the setup guide's. */
-.avatar { flex: none; width: 100px; height: 74px; margin-inline-end: -10px; background: radial-gradient(closest-side, rgba(120, 255, 226, 0.10), transparent) 50% 92% / 70% 22% no-repeat; }
+.avatar { flex: none; width: 100px; height: 74px; margin-inline-end: -10px; background: radial-gradient(closest-side, rgba(120, 255, 226, 0.16), transparent) 50% 92% / 70% 22% no-repeat; }
 /* Something it says (a new look, an update; not the setup guide's .quip bubble): in the status line's place for a moment, typed in its own font. */
 .head-text .by, .head-text .saying { grid-area: 2 / 1; }
 .saying {
   margin: 4px 0 0; font: 700 var(--t-body)/1.4 var(--display); letter-spacing: 0.03em; color: var(--accent);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; visibility: hidden;
 }
-.saying.on { visibility: visible; animation: dissolve-in 200ms step-end both; }
+.saying.on { visibility: visible; animation: dissolve-in 220ms var(--ease) both; }
 .by.quiet { visibility: hidden; }
-.who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.who { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .who h1 {
-  margin: 0; font: 900 22px/1.1 var(--display); letter-spacing: 0.02em; color: var(--ink);
+  margin: 0; flex: none; font: 800 20px/1.1 var(--display); letter-spacing: 0.04em; color: #ffffff;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* The version and the one update button beside the name: Check for updates, then Update to x (the one accent
    fill while it's there), then Done. */
-.ver { flex: none; font: 500 var(--t-small)/1.25 var(--mono); color: var(--ink-3); }
-#head-update { flex: none; margin-inline-start: 2px; }
+.ver { flex: none; font: 500 var(--t-small)/1.25 var(--text); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+#head-update { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 2px; } /* shortens before the name does */
 #head-update[hidden] { display: none; }
 .by { margin: 2px 0 0; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); }
 /* Quit, top right: asks first (the .arm Confirm, like Forget). */
 .head-quit { flex: none; margin-inline-start: auto; font-size: var(--t-small); }
+/* The interface language in use (EN, ES); opens General. */
+.lang-chip { flex: none; min-width: 38px; margin-inline-start: auto; letter-spacing: 0.04em; }
+.lang-chip + .head-quit { margin-inline-start: 4px; }
 
 /* ---------- look tiles: each look, live ---------- */
 .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
 .looktile {
   appearance: none; border: 0; cursor: pointer; display: grid; justify-items: center; gap: 2px; padding: 6px 4px 8px;
-  --bc: var(--line); --fill: var(--panel); color: var(--ink-2);
+  --r: 18px; --bc: var(--line); --fill: var(--panel); color: var(--ink-2);
 }
+.looktile:active { transform: scale(0.97); }
 .looktile canvas { display: block; width: 104px; height: 76px; }
-.looktile .name { font: 700 var(--t-small)/1.25 var(--mono); font-stretch: 87.5%; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.looktile .name { font: 600 var(--t-small)/1.25 var(--text); white-space: nowrap; }
 .looktile:hover { --bc: var(--line-hi); color: var(--ink); }
-.looktile[aria-checked="true"] { --bc: var(--accent); --fill: #0a2a28; color: var(--accent); }
+.looktile[aria-checked="true"] { --bc: var(--on-bc); --fill: var(--on-fill); --glow: var(--on-glow); color: #ffffff; }
 
 /* ---------- About: who made it ---------- */
 
-/* ---------- sidebar: one page per concern ---------- */
-.split { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); border-top: 1px dashed var(--line); }
-:root { --side: 148px; }
-.side { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px var(--gut); border-right: 1px dashed var(--line); overflow-y: auto; }
-.nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-/* A page link: quiet text until it's hovered or current; the current one sits in the accent LED frame. */
+/* ---------- sidebar: one page per concern, a glass pane floating inside the panel ---------- */
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); }
+:root { --side: 156px; }
+.side {
+  display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px 10px; padding: 10px 8px; overflow-y: auto;
+  /* A thicker smoke than the cards: the menu reads over a busy window behind (a text editor, a web page). */
+  border-radius: 20px; background: radial-gradient(140% 90% at 20% 0%, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0) 55%), rgba(14, 16, 20, 0.6);
+  box-shadow: inset 1.5px 1.5px 0 rgba(255, 255, 255, 0.36), inset -1px -1px 0 rgba(255, 255, 255, 0.1), 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+.nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 1px; }
+/* The settings search at the top of the side menu, and its results in the page's place. */
+.side-find { flex: none; --r: var(--pill); margin-bottom: 4px; }
+.side-find input { padding: 6px 12px; font-size: var(--t-small); }
+.found-row { appearance: none; border: 0; background: none; cursor: pointer; width: 100%; display: grid; gap: 1px; padding: 8px 10px; border-radius: 12px; text-align: start; color: var(--ink); font: inherit; }
+.found-row:hover, .found-row:focus-visible { background: rgba(255, 255, 255, 0.08); outline: none; }
+.found-label { font-size: var(--t-body); font-weight: 600; }
+.found-row small { font-size: var(--t-small); color: var(--ink-3); }
+/* A setting opened from the search: lit for a moment. */
+.setting.found, .group.found { animation: found 1.6s var(--ease); border-radius: 10px; }
+@keyframes found { 0%, 40% { background: rgba(120, 255, 226, 0.16); box-shadow: 0 0 0 6px rgba(120, 255, 226, 0.16); } 100% { background: transparent; box-shadow: 0 0 0 6px transparent; } }
+@media (prefers-reduced-motion: reduce) { .setting.found, .group.found { animation: none; background: rgba(120, 255, 226, 0.12); } }
+/* A group's heading in the side menu (Use, Character, System): small caps, quiet, not a page. */
+.ngroup { padding: 10px 12px 3px; font: 600 10.5px/1.2 var(--text); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-3); }
+.ngroup:first-child { padding-top: 2px; }
+/* A page link: a capsule, quiet until it's hovered or current; the current one is teal-lit glass. */
 .navi {
   appearance: none; border: 0; cursor: pointer; width: 100%;
-  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 7px 8px; text-align: start;
-  font: 500 var(--t-body)/1.25 var(--mono); color: var(--ink-2); white-space: nowrap;
-  --bc: transparent; --fill: transparent;
-  transition: color 120ms steps(2, end);
+  display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 5px 12px; text-align: start;
+  font: 500 var(--t-body)/1.25 var(--text); color: var(--ink-2); white-space: nowrap;
+  --r: var(--pill); --bc: transparent; --fill: transparent; box-shadow: none;
+  transition: color 120ms var(--ease), background-color 120ms var(--ease);
 }
-.navi:hover { color: var(--ink); --fill: rgba(120, 255, 226, 0.05); }
-.navi[aria-current="page"] { color: var(--accent); font-weight: 700; --fill: #0a2a28; --bc: var(--accent); }
-/* Needs you (an update, no account): one small LED at the end, nothing more. */
-.navi .dot { display: none; width: 6px; height: 6px; margin-inline-start: auto; background: var(--accent); }
+.navi:hover { color: var(--ink); --fill: rgba(255, 255, 255, 0.07); }
+.navi:active { transform: scale(0.98); }
+.navi[aria-current="page"] { color: #ffffff; font-weight: 600; --fill: var(--on-fill); --bc: var(--on-bc); --glow: var(--on-glow); box-shadow: var(--spec), inset 0 0 0 1px var(--bc), var(--glow); }
+/* Needs you (an update, no account): one small light at the end, nothing more. */
+.navi .dot { display: none; width: 7px; height: 7px; border-radius: 50%; margin-inline-start: auto; background: var(--accent); box-shadow: 0 0 6px rgba(120, 255, 226, 0.8); }
 .navi.flag .dot { display: block; }
-.navi.ping { animation: navi-ping 240ms steps(3, end); }
-@keyframes navi-ping { 0% { filter: brightness(1.9); } 100% { filter: none; } }
+.navi.ping { animation: navi-ping 320ms var(--ease); }
+@keyframes navi-ping { 0% { filter: brightness(1.6); } 100% { filter: none; } }
 
 /* ---------- panes ---------- */
 /* Pages fit the window: long lists show a page at a time with arrows in the page's footer. A page of settings taller
@@ -157,7 +173,7 @@ html, body { height: 100%; background: transparent; }
 /* The page's footer: what's about the whole list on the left, the page arrows on the right. */
 .pfoot {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  min-height: 44px; margin-top: calc(var(--step) - var(--group)); border-top: 1px dashed var(--line);
+  min-height: 44px; margin-top: calc(var(--step) - var(--group)); border-top: 1px solid var(--line);
 }
 .pfoot-l { min-width: 0; display: flex; align-items: center; }
 .pager { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
@@ -168,12 +184,12 @@ html, body { height: 100%; background: transparent; }
 .mhead .link { flex: none; }
 .tab {
   appearance: none; border: 0; background: none; cursor: pointer; padding: 4px 0 6px; display: flex; align-items: baseline; gap: 8px;
-  font: 700 var(--t-body)/1.3 var(--mono); font-stretch: 87.5%; color: var(--ink-3); white-space: nowrap;
-  box-shadow: inset 0 -2px 0 transparent; transition: color 120ms steps(2, end), box-shadow 120ms steps(2, end);
+  font: 600 var(--t-body)/1.3 var(--text); color: var(--ink-3); white-space: nowrap;
+  box-shadow: inset 0 -2px 0 transparent; transition: color 120ms var(--ease), box-shadow 160ms var(--ease);
 }
 .tab:hover { color: var(--ink-2); }
 .tab[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
-.tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.tab:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; border-radius: 6px; }
 .group { display: grid; gap: var(--step); min-width: 0; }
 .group[hidden] { display: none; }
 .ghead { display: grid; gap: 3px; min-width: 0; }
@@ -182,7 +198,7 @@ html, body { height: 100%; background: transparent; }
 /* A description reads at the same size as the rows under it; it's quieter by colour, not by size. */
 /* A section's description wraps rather than being cut off: it's the only place that says what the section is for. */
 .ghead p { margin: 0; font-size: var(--t-body); line-height: 1.4; color: var(--ink-3); overflow-wrap: break-word; text-wrap: pretty; }
-.sub { margin: 0; font: 700 var(--t-small)/1.3 var(--mono); font-stretch: 87.5%; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.sub { margin: 0; font: 600 var(--t-small)/1.3 var(--text); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
 
 /* Buttons here are a size down from the guide's; mini ones (header, footer, row ends) a size down again. */
 .body .btn, .head .btn { padding: 8px 12px; font-size: var(--t-small); line-height: 1.25; white-space: nowrap; }
@@ -192,11 +208,28 @@ html, body { height: 100%; background: transparent; }
 .actions .btn.wide { grid-column: 1 / -1; }
 
 
+/* ---------- Home's status cards: glass tiles, two a row; a warning spans the row in a warm glass ---------- */
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.card {
+  appearance: none; border: 0; cursor: pointer; display: grid; gap: 2px; padding: 10px 14px; text-align: start; color: var(--ink);
+  --r: 18px; --fill: var(--chip); font: inherit;
+}
+.card:hover { --bc: var(--line-hot); }
+.card:active { transform: scale(0.98); }
+.card-label { font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); }
+.card-value { min-width: 0; font: 600 var(--t-head)/1.3 var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-sub { min-width: 0; font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.warn { grid-column: 1 / -1; cursor: default; --bc: rgba(255, 170, 150, 0.45); --fill: linear-gradient(180deg, rgba(150, 50, 35, 0.34), rgba(120, 30, 20, 0.22)); }
+.card.warn:active { transform: none; }
+.card.warn .card-label { color: #ffd3ca; }
+.card.warn .card-value { color: #ffeae5; }
+.card.warn .link { justify-self: start; padding: 0; color: #ffc2b8; }
+
 /* ---------- lists: recent, memory, commitments ---------- */
 .list { margin: 0; padding: 0; list-style: none; display: grid; }
 .item {
   display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; align-items: center; gap: 8px;
-  min-height: 32px; padding: 6px 0; border-bottom: 1px dashed var(--line);
+  min-height: 32px; padding: 6px 0; border-bottom: 1px solid var(--line);
 }
 .item:last-child { border-bottom: 0; }
 .item .text { min-width: 0; font-size: var(--t-body); line-height: 1.35; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -204,26 +237,26 @@ html, body { height: 100%; background: transparent; }
 .item .text small { display: block; font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
 .item.ask .text { color: var(--ink-2); }
 .item.bad .text, .item .text small.late { color: var(--danger); }
-.mark { width: 8px; height: 8px; justify-self: center; background: #1e3f3d; }
+.mark { width: 7px; height: 7px; border-radius: 50%; justify-self: center; background: rgba(255, 255, 255, 0.4); }
 
 /* ---------- What's new: one change per row, the title and its kind on one line, the date, then a line or two ---------- */
 .item.wn { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 3px; padding: 8px 0; }
 .wn-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.wn-title { min-width: 0; font: 700 var(--t-body)/1.3 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* The kind: a solid LED fill and its word (never colour alone), brightest for New. */
-.wn-kind { flex: none; margin-inline-start: auto; padding: 2px 6px; font: 700 var(--t-small)/1.25 var(--mono); font-stretch: 87.5%; letter-spacing: 0.06em; text-transform: uppercase; }
+.wn-title { min-width: 0; font: 600 var(--t-body)/1.3 var(--text); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The kind: a pill with its word (never colour alone), brightest for New. */
+.wn-kind { flex: none; margin-inline-start: auto; padding: 2px 8px; border-radius: var(--pill); font: 600 var(--t-small)/1.25 var(--text); }
 .wn-kind.k-new { background: var(--accent); color: var(--accent-ink); }
 .wn-kind.k-improved { background: var(--line-hi); color: var(--ink); }
 .wn-kind.k-fixed { background: var(--line); color: var(--ink); }
-.wn-kind.k-removed { background: #12302e; color: var(--ink-2); }
+.wn-kind.k-removed { background: rgba(255, 255, 255, 0.06); color: var(--ink-2); }
 .wn-date { font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .wn-text { margin: 0; min-height: 2.8em; font-size: var(--t-small); line-height: 1.4; color: var(--ink-2); } /* two lines kept, so every row is one height */
 /* This update's changes: lit like the current page in the sidebar, the rest as they were. */
-.item.wn.fresh { padding-inline: 10px; background: #0a2a28; color: var(--ink); border-bottom-color: var(--bg); }
-.item.did .mark { background: var(--accent-lo); }
+.item.wn.fresh { padding-inline: 12px; border-radius: 14px; background: var(--on-fill); color: var(--ink); border-bottom-color: transparent; }
+.item.did .mark { background: var(--accent); box-shadow: 0 0 6px rgba(120, 255, 226, 0.7); }
 .item.bad .mark { background: var(--danger); }
 /* A question: two stacked bars, like a quote, instead of a dot. */
-.item.ask .mark { background: none; border-left: 3px solid var(--ink-3); border-right: 3px solid var(--ink-3); height: 8px; width: 9px; }
+.item.ask .mark { background: none; border-radius: 0; border-left: 3px solid var(--ink-3); border-right: 3px solid var(--ink-3); height: 8px; width: 9px; }
 .row-btns { display: inline-flex; gap: 10px; }
 /* What to do when a list is empty: it wraps, never cut off, since it's the hint they need. */
 .empty { margin: 0; font-size: var(--t-body); line-height: 1.4; color: var(--ink-2); overflow-wrap: break-word; text-wrap: pretty; }
@@ -237,17 +270,17 @@ html, body { height: 100%; background: transparent; }
 /* A row action that asks first: Forget turns into Confirm in the same spot, then goes back if left alone.
    Both words sit in the same cell so the row never shifts or wraps. */
 .arm { display: inline-grid; justify-items: end; }
-.arm > span { grid-area: 1 / 1; padding: 1px 6px; transition: opacity 90ms steps(2, end); }
+.arm > span { grid-area: 1 / 1; padding: 1px 8px; border-radius: var(--pill); transition: opacity 120ms var(--ease); }
 .arm > .yes { opacity: 0; }
 .arm[aria-pressed="true"] > .no { opacity: 0; }
-.arm[aria-pressed="true"] > .yes { opacity: 1; color: var(--accent-ink); background: var(--danger); animation: arm-blink 600ms steps(2, end) 2; }
+.arm[aria-pressed="true"] > .yes { opacity: 1; color: var(--accent-ink); background: var(--danger); animation: arm-blink 700ms ease-in-out 2; }
 @keyframes arm-blink { 50% { background: #ff8a78; } }
 
 /* Memory and commitment rows: no marker, just the text and its tick (done) and X (forget, drop). Pressed, a tick or
    X becomes Confirm in place and the row's other one folds away; both ease in and out. */
 .item.mem { grid-template-columns: minmax(0, 1fr) auto; }
 /* An agent's report (Abilities → Agents), opened under its row: what it was asked, what it did, its files. */
-.agent-report { grid-column: 1 / -1; margin: 2px 0 0; max-height: 10em; overflow: auto; padding: 6px 8px; border: 1px dashed var(--line);
+.agent-report { grid-column: 1 / -1; margin: 2px 0 0; max-height: 10em; overflow: auto; padding: 8px 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, 0.18);
   font: var(--t-small)/1.4 var(--mono); color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .row-btns.icons { gap: 0; }
 .ibtn {
@@ -261,7 +294,7 @@ html, body { height: 100%; background: transparent; }
 .ibtn > span { display: inline-flex; align-items: center; overflow: hidden; transition: max-width .2s var(--ease), opacity .16s var(--ease), padding .2s var(--ease); }
 .ibtn > .no { max-width: 14px; }
 .ibtn > .no svg { display: block; flex: none; }
-.ibtn > .yes { max-width: 0; opacity: 0; padding: 1px 0; color: var(--accent-ink); background: var(--accent); }
+.ibtn > .yes { max-width: 0; opacity: 0; padding: 1px 0; border-radius: var(--pill); color: var(--accent-ink); background: var(--accent); }
 .ibtn.danger > .yes { background: var(--danger); }
 .ibtn[aria-pressed="true"] > .no { max-width: 0; opacity: 0; }
 .ibtn[aria-pressed="true"] > .yes { max-width: 6em; opacity: 1; padding: 1px 6px; }
@@ -277,19 +310,19 @@ html, body { height: 100%; background: transparent; }
 .setting > span small { display: block; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .setting .link { white-space: nowrap; }
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
-.picks .chord { padding: 4px; }
-.picks .cap { height: 26px; min-width: 0; padding: 0 9px 2px; font-size: var(--t-small); }
+.picks .chord { padding: 3px; --r: var(--pill); }
+.picks .cap { height: 26px; min-width: 0; padding: 0 11px 1px; font-size: var(--t-small); --r: var(--pill); }
 .body .field { flex: 1; }
 .body .field.select { flex: 1 1 auto; }
 /* Same size as the buttons beside them. Desktop webviews only, so the iOS zoom-on-focus rule doesn't apply. */
 .body select, .body input { font-size: var(--t-small); padding: 8px 10px; line-height: 1.25; }
-/* The pixel-chevron dropdown (setup no longer has one, so it lives here). */
+/* The dropdown, with a soft chevron. */
 .body select {
   appearance: none; min-width: 0; flex: 1; border: 0; color: var(--ink); padding-inline-end: 30px;
-  font-family: var(--mono); font-weight: 500; font-stretch: 87.5%; cursor: pointer;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v2H0zM2 2h2v2H2zM4 4h2v2H4zM6 2h2v2H6zM8 0h2v2H8z' fill='%23b4d8d1'/%3E%3C/svg%3E") no-repeat right 12px center;
+  font-family: var(--text); font-weight: 500; cursor: pointer;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23e8eef0' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center;
 }
-.body select option { background: var(--panel); color: var(--ink); }
+.body select option { background: #1b1f24; color: var(--ink); }
 .body select:focus-visible { outline: none; }
 .keyform { display: flex; gap: 6px; }
 .keyform[hidden] { display: none; }
@@ -328,45 +361,45 @@ html, body { height: 100%; background: transparent; }
 /* Not the text fields' padding (.body input): the track runs the full width. */
 .body .effort-range { padding: 0; }
 .effort-range::-webkit-slider-runnable-track {
-  height: 4px; margin-top: 6px;
+  height: 4px; margin-top: 6px; border-radius: 2px;
   background: linear-gradient(to right, var(--accent) calc(var(--t) / 2 + (100% - var(--t)) * var(--p, 0)), var(--line) 0);
 }
-/* Centred on the 4px track: (4 - 12) / 2. */
+/* A round white knob, centred on the 4px track: (4 - 14) / 2. */
 .effort-range::-webkit-slider-thumb {
-  -webkit-appearance: none; appearance: none; width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 0;
-  background: var(--accent); box-shadow: 0 0 8px rgba(120, 255, 226, 0.6); cursor: pointer;
+  -webkit-appearance: none; appearance: none; width: 14px; height: 14px; margin-top: -5px; border: 0; border-radius: 50%;
+  background: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4), 0 0 8px rgba(120, 255, 226, 0.5); cursor: pointer;
 }
 .effort-range::-moz-range-track { height: 4px; background: var(--line); }
 .effort-range::-moz-range-progress { height: 4px; background: var(--accent); }
-.effort-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 0; background: var(--accent); box-shadow: 0 0 8px rgba(120, 255, 226, 0.6); cursor: pointer; }
-.effort-range:focus-visible::-webkit-slider-thumb { background: var(--ink); box-shadow: 0 0 0 2px var(--bg); }
-.effort-range:focus-visible::-moz-range-thumb { background: var(--ink); box-shadow: 0 0 0 2px var(--bg); }
+.effort-range::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); cursor: pointer; }
+.effort-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--accent-hi); }
+.effort-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--accent-hi); }
 /* The stops' names under their stops (--i of --n): the first and last flush with the ends of the track, the others
    centred on the thumb's place. The current stop is lit. */
-.effort-ticks { position: relative; height: 1.2em; font: 500 var(--t-small)/1.2 var(--mono); }
+.effort-ticks { position: relative; height: 1.2em; font: 500 var(--t-small)/1.2 var(--text); }
 .effort-ticks span { position: absolute; top: 0; left: calc(var(--t) / 2 + (100% - var(--t)) * var(--i) / (var(--n) - 1)); transform: translateX(-50%); color: var(--ink-3); white-space: nowrap; }
 .effort-ticks span:first-child { left: 0; transform: none; }
 .effort-ticks span:last-child { left: auto; right: 0; transform: none; }
-.effort-ticks span.on { color: var(--accent); font-weight: 700; }
+.effort-ticks span.on { color: var(--accent-hi); font-weight: 600; }
 /* Narrow: the names of the middle stops step aside (they keep their place), so the ends and the lit stop never collide. */
 @container (max-width: 240px) {
   .effort-ticks span:not(:first-child):not(:last-child):not(.on) { visibility: hidden; }
 }
 .effort-hint { margin: 0; }
 
-/* Tooltip: a small LED-framed card against its control, dissolving in like the rows. */
+/* Tooltip: a small glass card against its control, fading in like the rows. */
 .tip {
-  position: fixed; z-index: 20; width: max-content; padding: 6px 10px; --bc: var(--line-hi); --fill: #08201f;
+  position: fixed; z-index: 20; width: max-content; padding: 6px 10px; --r: 10px; --bc: var(--line-hot); --fill: rgba(30, 34, 40, 0.92);
   font-size: var(--t-small); line-height: 1.45; color: var(--ink);
 }
 .tip[hidden] { display: none; }
-.tip.in { animation: dissolve-in 140ms step-end both; }
+.tip.in { animation: dissolve-in 160ms var(--ease) both; }
 @media (prefers-reduced-motion: reduce) { .tip.in { animation: none; } }
 
 /* ---------- note: what just happened after something you did here ---------- */
 .note {
-  margin: 0; padding: 9px var(--gut); border-top: 1px dashed var(--line);
-  font-size: var(--t-body); animation: dissolve-in 160ms step-end both; line-height: 1.4; color: var(--accent); background: var(--panel);
+  margin: 0 10px 10px; padding: 9px 14px; border-radius: 14px; box-shadow: var(--spec), inset 0 0 0 1px var(--line);
+  font-size: var(--t-body); animation: dissolve-in 200ms var(--ease) both; line-height: 1.4; color: var(--accent-hi); background: var(--chip);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* With Copy details: the line shortens first, the link stays whole at the end of the row. */
@@ -382,4 +415,9 @@ html, body { height: 100%; background: transparent; }
 }
 
 /* Arabic and Hebrew in a list (dir=auto on the text): the Arabic font first, for its own word spacing. */
-.item .text:dir(rtl) { font-family: "Jarvis Arabic RTL", var(--mono); }
+.item .text:dir(rtl) { font-family: "Jarvis Arabic RTL", var(--text); }
+/* Reduce transparency: the panel and its sidebar go solid. */
+@media (prefers-reduced-transparency: reduce) {
+  .frame, html.glass .frame { background: #16191d; }
+  .side { background: #1d2126; }
+}
