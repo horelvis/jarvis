@@ -62,7 +62,8 @@ assert.deepEqual(AGENT_STATE_LABELS, { working: 'Working', waiting: 'Waiting for
 }
 
 // ---- the sidecar: panel state and the tab's menu ids
-const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+// Line endings as git checks them out on Windows (CRLF) don't change what the source says.
+const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const side = read('../sidekick.mjs');
 assert.match(side, /agents: agents\.panelList\(\)/, 'the panel state carries the agents list');
 const handler = side.match(/else if \(\/\^agent:\(folder\|report\|stop\|remove\):[^\n]*\n([^]*?)\n  \}\n/);
