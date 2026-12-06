@@ -357,7 +357,7 @@
   "No agents yet. Press New agent, or ask me to send one.": "Todavía no hay agentes. Pulsa Nuevo agente o pídeme que envíe uno.",
   "Helpers that work on their own, each in its own folder.": "Ayudantes que trabajan por su cuenta, cada uno en su carpeta.",
   "Agents need Allow file edits & commands": "Los agentes necesitan Permitir editar archivos y ejecutar comandos",
-  "Without it they can’t start.": "Sin eso no pueden empezar.",
+  "Without it only cloud and container agents can start.": "Sin eso solo pueden empezar los agentes en la nube y en contenedor.",
   "Open General": "Abrir General",
   "Open the General page to allow file edits and commands": "Abrir la página General para permitir editar archivos y ejecutar comandos",
   "New agent": "Nuevo agente",

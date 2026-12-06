@@ -1,6 +1,24 @@
 {
   "updates": [
     {
+      "version": "1.0.0",
+      "date": "2026-12-05",
+      "items": [
+        { "kind": "new", "title": "Cloud agents", "text": "Send an agent to work in Anthropic's cloud. It keeps going while your Mac is off." },
+        { "kind": "new", "title": "Memory in Engram", "text": "I copy what I remember into Engram, the memory your coding agents may share." },
+        { "kind": "new", "title": "Pick your Live voice", "text": "Choose the Live provider on the Speaking page, Gemini or Grok Voice." },
+        { "kind": "new", "title": "An Agents tab", "text": "Abilities has an Agents tab: see, stop or remove the agents I sent." },
+        { "kind": "new", "title": "Protected apps levels", "text": "Choose how far I may act in terminals, code editors and password apps." },
+        { "kind": "improved", "title": "Your own OAuth apps", "text": "Each remote connection can sign in with its own OAuth client ID and secret." },
+        { "kind": "improved", "title": "Safer installs", "text": "The installers check each download's checksum before installing anything." },
+        { "kind": "improved", "title": "Stricter safety checks", "text": "Commands, file writes and actions in other apps are checked more strictly." },
+        { "kind": "fixed", "title": "Live calls without echo", "text": "In a Live call I no longer cut myself off with my own voice." },
+        { "kind": "fixed", "title": "Live calls remember", "text": "A Live call picks up what you told me after a hang-up or a restart." },
+        { "kind": "fixed", "title": "No microphone, no crash", "text": "Without a microphone, voice is skipped instead of crashing." },
+        { "kind": "fixed", "title": "Clear Gemini credit errors", "text": "An out-of-credit Gemini account says so, instead of blaming the internet." }
+      ]
+    },
+    {
       "version": "0.2.12",
       "date": "2026-11-27",
       "items": [
