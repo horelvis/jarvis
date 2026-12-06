@@ -2,6 +2,7 @@
 // this computer (modelproxy.mjs). Ported from personal-bots' sandbox-plan and model-proxy tests. Run: npm test
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import path from 'node:path';
 import { SANDBOX, TOOLS, agentNetworkCreateArgs, containerPlan, gateRunArgs, turnName } from '../containerplan.mjs';
 import { MODEL_PATHS, createModelProxy, parseModelUrl, placeholderToken } from '../modelproxy.mjs';
 
@@ -29,9 +30,10 @@ assert.deepEqual(flag(containerPlan({ ...base, uid: 0, gid: 0 }).args, '--user')
 // Only the agent's folder: read-only, with files/, work/ and Claude Code's state writable.
 assert.deepEqual(flag(plan.args, '-v'), [
   '/Users/ken/Jarvis/Agents/2026-12-06 Report:/agent:ro',
-  '/Users/ken/Jarvis/Agents/2026-12-06 Report/files:/agent/files',
-  '/Users/ken/Jarvis/Agents/2026-12-06 Report/work:/agent/work',
-  '/Users/ken/Jarvis/Agents/2026-12-06 Report/.claude:/agent/.claude',
+  // The writable folders use this OS's own separators (Docker Desktop on Windows takes them).
+  `${path.join(base.dir, 'files')}:/agent/files`,
+  `${path.join(base.dir, 'work')}:/agent/work`,
+  `${path.join(base.dir, '.claude')}:/agent/.claude`,
 ]);
 assert.deepEqual(flag(plan.args, '-w'), ['/agent/work']);
 assert.ok(flag(plan.args, '--tmpfs').includes('/tmp'));
