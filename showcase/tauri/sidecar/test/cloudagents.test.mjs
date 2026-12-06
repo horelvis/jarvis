@@ -216,8 +216,10 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   assert.equal(a.result.outcome, 'Urgent: the bank wants a reply today.');
   assert.equal(a.result.report, 'Urgent: the bank wants a reply today.');
   assert.match(client.sent[0].content[0].text, /Check my email and tell me what is urgent today\./);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(a.dir, '.agent.json'), 'utf8')).cloud.session, 'sesn_1', 'its session id is kept');
+  assert.equal(a.cloud.session, 'sesn_1', 'its session id is kept (on disk too: the restart below attaches to it)');
   assert.equal(mgr.news()[0]?.id, a.id, 'its answer is news for the chat');
+  // The row hears of it once its record is written, which can take a moment on a slow disk (CI).
+  await until(() => events.some((e) => e.type === 'done'));
   assert.equal(events.find((e) => e.type === 'done')?.agent.id, a.id);
 
   // Carrying on: the same session (it remembers), a new message.
@@ -238,9 +240,8 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   await until(() => client.calls.includes('list'));
   mgr.stopAll();
   await new Promise((r) => setTimeout(r, 100));
-  const saved = JSON.parse(fs.readFileSync(path.join(b.dir, '.agent.json'), 'utf8'));
-  assert.equal(saved.state, 'working', 'not stopped: it goes on in the cloud');
-  assert.equal(saved.cloud.session, 'sesn_1');
+  assert.equal(b.state, 'working', 'not stopped: it goes on in the cloud (the restart below reads it from disk)');
+  assert.equal(b.cloud.session, 'sesn_1');
   assert.ok(!client.sent.some((e) => e.type === 'user.interrupt'));
 
   // The next start attaches to it and picks up the result it finished meanwhile.
