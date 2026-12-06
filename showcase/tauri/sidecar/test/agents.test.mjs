@@ -303,6 +303,13 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   assert.equal(mgr.get(a.id).state, 'working');
   assert.deepEqual(mgr.news(), [], 'answered on its row: nothing left to tell');
   assert.ok(!mgr.answer(a.id, true), 'nothing left to answer');
+  // Saves close together (asks and answers, longer and shorter records) never mix: the record stays whole JSON.
+  for (let i = 0; i < 200; i++) { c.emit('message', { t: 'ask', id: 100 + i, question: `Step ${i}: ${'x'.repeat((i % 7) * 400)}?` }); mgr.answer(a.id, true); }
+  // Read while the saves go on (a slow disk takes a while for 200): every read is whole, and the last save wins.
+  let whole;
+  await until(() => (whole = JSON.parse(fs.readFileSync(path.join(a.dir, '.agent.json'), 'utf8'))).state === 'working' && !fs.existsSync(path.join(a.dir, '.agent.json.tmp')), 20_000);
+  assert.equal(whole.state, 'working', 'the last save wins');
+  assert.ok(!fs.existsSync(path.join(a.dir, '.agent.json.tmp')), 'no temporary file is left behind');
   // Finishing: the result, history.md and index.md.
   fs.writeFileSync(path.join(a.dir, 'files', 'index.html'), '<h1>Woof</h1>');
   const result = checkFinish({ outcome: 'Made a one-page site for Woof Co.', files: [{ path: 'files/index.html', what: 'the page' }] }, { dir: a.dir }).result;
