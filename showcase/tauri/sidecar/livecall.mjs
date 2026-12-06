@@ -11,6 +11,7 @@ import { toolLog } from './safety.mjs';
 
 const ERRORS = {
   key: 'Live mode needs a Gemini key. Add one on the Speaking page in Settings, or switch to Classic.',
+  credit: 'Gemini has no credit left: top it up in AI Studio (ai.studio/projects), or switch to Grok Voice or Classic with another model.',
   quota: 'Gemini Live is out of quota for now. Switch to Classic to keep talking?',
   network: "I couldn't reach Gemini Live. Check the internet, or switch to Classic.",
   dropped: 'The Live call dropped. Switch to Classic to keep talking?',
@@ -20,6 +21,7 @@ const ERRORS = {
 // Another provider (liveproviders.mjs card) names itself and where its key goes instead of Gemini.
 const OTHER_ERRORS = {
   key: (p) => `Live mode with ${p.label} needs your ${p.keyFrom === 'xai' ? 'xAI' : p.keyFrom} key. Add it on the Model page in Settings, or switch to Classic.`,
+  credit: (p) => `${p.label} has no credit left: top it up with ${p.keyFrom === 'xai' ? 'xAI' : p.keyFrom}, or switch to Classic.`,
   quota: (p) => `${p.label} is out of quota for now. Switch to Classic to keep talking?`,
   network: (p) => `I couldn't reach ${p.label}. Check the internet, or switch to Classic.`,
 };

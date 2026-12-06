@@ -330,7 +330,7 @@ fn to_sidekick_buddy(app: &AppHandle, msg: &Value) {
 const PAGE_TYPES: &[&str] = &[
     "answer", "auto_listen", "card_image", "cli", "copy_bind", "copy_problem", "draw_done", "draw_started", "draw_wait_done",
     "ink_action", "ink_cleared", "ink_closed", "ink_pinned", "list_card", "list_toggle", "listen_cancel", "live_hangup", "menu",
-    "open_link", "panel_fishkey", "panel_geminikey", "panel_key", "panel_local_add", "panel_mcpclient", "panel_open", "quiz_done", "reply_said",
+    "open_link", "panel_cloudagent", "panel_containerkey", "panel_fishkey", "panel_geminikey", "panel_key", "panel_local_add", "panel_mcpclient", "panel_open", "quiz_done", "reply_said",
     "secondbrain", "set_actions", "set_keys", "set_login", "ui_ready",
 ];
 // The onboarding's steps and chat, and the agent rows' buttons.

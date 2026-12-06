@@ -64,8 +64,6 @@
       // Presence: 'shown' | 'hidden' | 'in' (entering) | 'out' (leaving); v is the variant playing.
       const pres = { state: 'shown', u: 1, v: null, tx: 0, ty: 0, landed: false, launched: false, crouched: false };
       let mask = null, EW = 800, EH = 600;
-      // A robot look's picture this frame (robots.js place(): where and how it's drawn), or null.
-      let imgBox = null;
       const startAct = (name, quiet) => {
         if (pres.state !== 'shown') { pending = name; return; }
         act = { name, a: 0, dur: name === 'upset' ? 3.4 : name === 'hype' ? 2.8 : 3.1 };
@@ -225,7 +223,7 @@
         rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') for (let a = 0; a < sc; a++) for (let b = 0; b < sc; b++) put(x0 + 2 + i * sc + b, y0 + 2 + j * sc + a, ink); });
       };
       const drawHands = (bx, by) => {
-        if (arms < 0.12 || form === 'cursor' || look === 'jarvis' || drawn(look)?.image) return;
+        if (arms < 0.12 || form === 'cursor' || look === 'jarvis') return;
         // Floating mitts, no arms: they pop out of the body edge and stay readable over it.
         const hr = Math.max(2, Math.round(((R * 0.25) / P) * Math.min(1, arms * 1.25)));
         for (const h of hands) {
@@ -494,20 +492,6 @@
           brow: pose ? pose.brow : A === 'upset' ? 'angry' : A === 'motivate' ? 'determined' : A === 'remind' ? 'raised' : null,
           rest: pose?.rest ?? null, feel: pose?.feel ?? null, // the voice's feeling: the mouth between words, and JARVIS's heart
         });
-        // A robot is a picture drawn in draw() (only its pointer arrow is on the grid). Materializing fades it in
-        // and out, as the dots do for the others.
-        if (J.image) {
-          const cur = form === 'cursor';
-          if (cur) J.arrow({ put, L }, Math.round(bx / P) - AX, Math.round(by / P) - AY);
-          imgBox = cur ? J.place(bx, by, R * 2.3, jst) : J.place(bx, by + R * 0.05, R * 2.6, jst);
-          // At cursor size the picture stands beside the arrow, its top a cell under the tip, clear of it.
-          if (imgBox && cur) { imgBox.x += imgBox.w * 0.45; imgBox.y += imgBox.h / 2 - (AY - 1) * P; }
-          if (imgBox) {
-            const e = clamp(front(), 0, 1);
-            imgBox.alpha = pres.v !== 'materialize' ? 1 : pres.state === 'in' ? e : pres.state === 'out' ? 1 - e : 1;
-          }
-          return;
-        }
         // The globe's points overlap (the brightest wins); a character is drawn in layers (the last one wins).
         if (look !== 'jarvis') {
           const k = { put, L, th };
@@ -527,17 +511,6 @@
           J.body(k, bx / P, by / P, R / P, jst);
         }
         jflush();
-      };
-
-      // A robot's picture, turned and squashed about its feet (robots.js place()).
-      const drawPicture = (ctx, b) => {
-        if (!(b.alpha > 0.01)) return;
-        ctx.save();
-        ctx.globalAlpha *= b.alpha;
-        ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-        ctx.translate(b.x, b.y + b.h / 2); ctx.rotate(b.rot); ctx.scale(b.kx, b.ky);
-        ctx.drawImage(b.img, b.src[0], b.src[1], b.src[2], b.src[3], -b.w / 2, -b.h, b.w, b.h);
-        ctx.restore();
       };
 
       // Following the cursor: how far the body is from its grid cell (dx, dy in CSS px) and that cell, or null.
@@ -758,7 +731,7 @@
           try { return this.paint(env); } finally { shiftAll(-sn.dx, -sn.dy); ox = gx; oy = gy; }
         },
         paint(env) {
-          ready = false; rect = null; imgBox = null;
+          ready = false; rect = null;
           // Drawn natively while it follows (m.native): nothing here until the page takes it back.
           if (!img || pres.state === 'hidden' || m.native) return null;
           d = img.data; clear = !!env.transparent;
@@ -884,13 +857,6 @@
             rect = [Math.max(0, Math.floor((dx0 - a - tox) / a) * a + tox), Math.max(0, Math.floor((dy0 - a - toy) / a) * a + toy),
               Math.min(gw, Math.ceil((dx1 + 1 + a - tox) / a) * a + tox), Math.min(gh, Math.ceil((dy1 + 1 + a - toy) / a) * a + toy)];
           }
-          // A robot's picture is off the grid too: the patch covers it, turned and squashed as far as it goes.
-          if (clear && imgBox) {
-            const e = Math.max(imgBox.w, imgBox.h) * 0.75 + P * 2;
-            const b = [Math.floor((imgBox.x - e) / P), Math.floor((imgBox.y - e) / P), Math.ceil((imgBox.x + e) / P), Math.ceil((imgBox.y + e) / P)];
-            rect = [Math.max(0, Math.min(rect?.[0] ?? b[0], b[0])), Math.max(0, Math.min(rect?.[1] ?? b[1], b[1])),
-              Math.min(gw, Math.max(rect?.[2] ?? b[2], b[2])), Math.min(gh, Math.max(rect?.[3] ?? b[3], b[3]))];
-          }
           // What the plugin draws off the grid (glass bubbles, tags, cards) widens the patch to cover it, glow and all.
           const ext = clear && rect ? plug?.extent?.() : null;
           if (ext) {
@@ -901,9 +867,9 @@
           ready = true;
           if (!rect) return null;
           // A fingerprint of the picture: the lit cells, where the patch sits and the glide offset. NaN (never equal)
-          // whenever something is also drawn outside the grid (a robot's picture moves all the time) or the CRT effect is playing.
+          // whenever something is also drawn outside the grid or the CRT effect is playing.
           let sig = NaN;
-          if (clear && pd && !imgBox && !performing && !crtXform() && !mo && (!plug || plug.quiet?.())) {
+          if (clear && pd && !performing && !crtXform() && !mo && (!plug || plug.quiet?.())) {
             let h = 2166136261 ^ (rect[0] * 73856093) ^ (rect[1] * 19349663) ^ (rect[2] * 83492791) ^ rect[3];
             for (let y = pd[1] * K; y < pd[3] * K; y++) for (let i = y * IW + pd[0] * K, e = y * IW + pd[2] * K; i < e; i++) h = Math.imul(h ^ u32[i], 16777619);
             const glide = !!m.drive && pres.state === 'shown';
@@ -939,10 +905,6 @@
             ctx.save();
             ctx.translate(bx, by - mx.lift); ctx.rotate(mx.rot); ctx.scale(Math.max(mx.sx, 0.0001), Math.max(mx.sy, 0.0001)); ctx.translate(-bx, -by);
           }
-          // A robot's picture goes under the dots (its particles and act icons show over it), except on a solid
-          // background, which would cover it.
-          const pic = imgBox && (!crt || crt.sx > 0.01) ? imgBox : null;
-          if (pic && clear) drawPicture(ctx, pic);
           if (!crt || crt.sx > 0.01) ctx.drawImage(off, sx, sy, sw, sh, X, Y, DW, DH);
           if (crt && crt.flash > 0.01 && crt.sx > 0.01) {
             // over-exposed tube warming up / cooling down
@@ -961,7 +923,6 @@
             ctx.drawImage(bloom, 0, 0, bw, bh, X, Y, DW, DH);
             ctx.restore();
           }
-          if (pic && !clear) drawPicture(ctx, pic);
           if (mx) ctx.restore();
           if (crt) {
             ctx.restore();

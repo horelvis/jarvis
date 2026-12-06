@@ -225,6 +225,13 @@ await cp('CP-10 Live mode switch, crop and mic: voiceMode flips, a look opens th
   for (const s of ['You exceeded your current quota', 'RESOURCE_EXHAUSTED', 'rate limit hit', 'Rate-limit'])
     assert.equal(reasonFor(s), 'quota', s);
   for (const s of ['socket hang up', '', undefined, null, 'response: 500']) assert.equal(reasonFor(s), null, String(s));
+  // Out of credit is told apart from quota: Google closes Live with this (cut at ~123 characters, code 1011) when a
+  // prepaid project runs dry, and it said "network" before. Its usual quota message mentions billing too: still quota.
+  for (const s of ['Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage your project and billi',
+    'Gemini API error (402): Your prepayment credits are depleted.', 'insufficient_quota', 'Your credit balance is too low', 'Payment Required', 'status 402',
+    'Your team has run out of credits'])
+    assert.equal(reasonFor(s), 'credit', s);
+  assert.equal(reasonFor('You exceeded your current quota, please check your plan and billing details.'), 'quota', 'a quota message that mentions billing is still quota');
   assert.equal(val(() => 3), 3);
   assert.equal(val(4), 4);
 }
