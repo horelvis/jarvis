@@ -52,7 +52,8 @@ const CLIENT_SECRET = /^[\x21-\x7e]{0,1000}$/;
 
 // manager: gg's MCPClientManager (a fake in tests). secrets: { get, set, delete } from secrets.mjs.
 // authStore: gg's McpOAuthStore (~/.gg/mcp-auth.json, 0600): sign-in tokens and pre-registered OAuth clients.
-export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager = null, loadManager = defaultManager, authStore = null, loadAuthStore = defaultAuthStore, paths = importPaths(), log = () => {} } = {}) {
+// oauthLogin: the sign-in for a connection with its own OAuth app (mcplogin.mjs forceLogin; a fake in tests).
+export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager = null, loadManager = defaultManager, authStore = null, loadAuthStore = defaultAuthStore, oauthLogin = defaultOAuthLogin, paths = importPaths(), log = () => {} } = {}) {
   const live = new Map(); // name → { ok, tools, error, requiresAuth, needsKey, needsClient }
   let mgr = manager, auth = authStore, started = null;
   let signingIn = null; // the connection whose sign-in is open in the browser (they share gg's callback port)
@@ -183,7 +184,13 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
     if (signingIn) throw new Error(`A sign-in to ${signingIn} is already open in your browser: finish it there, or wait a few minutes for it to time out.`);
     signingIn = name;
     let r;
-    try { r = await (await getManager()).login(cfg, onUrl); } finally { signingIn = null; }
+    try {
+      // Its own OAuth app: always through the provider's consent. gg's login stops as soon as the tools list, and some
+      // servers (Gmail) list them without signing in, so it would never reach the provider.
+      r = e.oauth?.clientId
+        ? await oauthLogin({ name, url: e.url, clientId: e.oauth.clientId, callbackPort: e.oauth.callbackPort, onUrl }).then(() => ({ ok: true }), (err) => ({ ok: false, error: err?.message ?? String(err) }))
+        : await (await getManager()).login(cfg, onUrl);
+    } finally { signingIn = null; }
     if (!r.ok) {
       const error = r.error || 'Sign-in didn\'t finish.';
       if (NO_DCR.test(error)) {
@@ -245,6 +252,11 @@ export function createMcp({ file = path.join(DIR, 'mcp.json'), secrets, manager 
 }
 
 // gg's client, loaded only when a connection is first needed.
+async function defaultOAuthLogin(opts) {
+  const { forceLogin } = await import('./mcplogin.mjs');
+  return forceLogin(opts);
+}
+
 async function defaultAuthStore() {
   const { McpOAuthStore } = await import('@kenkaiiii/ggcoder/mcp');
   return new McpOAuthStore();

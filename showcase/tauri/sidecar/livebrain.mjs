@@ -52,13 +52,22 @@ export const langLine = (code) => {
  */
 // What a provider that can't take pictures (its card's images is false) hears instead of one.
 export const NO_IMAGES_TOOL = '(A picture came back too, but this Live call can\'t take pictures: answer from the text, and if they need you to look, suggest Gemini Live or Classic.)';
+// The same, with eyes: the picture described by the chat's model (see), for the call to answer from.
+export const SEEN_TOOL = '(A picture came back too. This Live call can\'t see pictures, so here it is described for you; answer from it as if you saw it, without mentioning the description:)\n';
+export const SEEN_NOTE = '[They showed you part of their screen. You can\'t see pictures, so here it is described for you; answer from it as if you saw it, without mentioning the description: ';
 export const NO_IMAGES_NOTE = '[They showed you part of their screen, but this Live call can\'t see pictures. Say so in one sentence and suggest Gemini Live or Classic for looking at the screen.]';
 
 /** provider: a card from liveproviders.mjs (Gemini when left out); adapters: its protocol's createLive, by name. */
-export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speechLang = 'auto', provider = LIVE_PROVIDERS.gemini, adapters = { gemini: createLive }, ...liveOpts }) {
+// see: eyes for a provider that can't take pictures (sidekick.mjs describePictures: the chat's model describes them),
+// (pictures, { hint, signal }) → text. Without it, or when it fails, the call is told it can't see.
+export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speechLang = 'auto', provider = LIVE_PROVIDERS.gemini, adapters = { gemini: createLive }, see = null, ...liveOpts }) {
   const create = adapters[provider.adapter];
   if (!create) throw new Error(`No Live adapter for ${provider.label ?? provider.id}.`);
   const running = new Map(); // call id → AbortController
+  // A picture in words, or null when there's no describer or it failed (no vision, no credit, cancelled).
+  const describe = async (pictures, hint, signal) => {
+    try { const t = String(await see(pictures.slice(0, 2), { hint, signal }) ?? '').trim(); return t || null; } catch { return null; }
+  };
   const held = []; // agent news waiting for a quiet moment
   const quiet = () => live.state === 'listening' && !running.size;
   const flush = () => { while (held.length && quiet()) live.pushNote(held.shift()); };
@@ -104,7 +113,10 @@ export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speech
         const parts = typeof content === 'string' ? [{ type: 'text', text: content }] : content;
         const pictures = parts.filter((b) => b.type === 'image');
         if (provider.images) for (const b of pictures) if (!ac.signal.aborted) live.pushImage(b.data, b.mediaType);
-        const text = [...parts.filter((b) => b.type === 'text').map((b) => b.text), ...(!provider.images && pictures.length ? [NO_IMAGES_TOOL] : [])].join('\n');
+        const said = parts.filter((b) => b.type === 'text').map((b) => b.text);
+        let seen = null;
+        if (!provider.images && pictures.length && see) seen = await describe(pictures, said.join('\n'), ac.signal);
+        const text = [...said, ...(!provider.images && pictures.length ? [seen ? `${SEEN_TOOL}${seen}` : NO_IMAGES_TOOL] : [])].join('\n');
         response = { output: text };
         ok = true;
       } catch (err) {
@@ -132,6 +144,12 @@ export function createLiveBrain({ emit, tools, system, slow = SLOW_TOOLS, speech
     /** A background agent's news (newsDesk's enqueue text): into the call now if quiet, else at the next quiet moment. */
     news(text) { held.push(String(text)); flush(); },
     pushAudio: (pcm) => live.pushAudio(pcm),
-    pushImage: (data, mimeType) => (provider.images ? live.pushImage(data, mimeType) : live.pushNote(NO_IMAGES_NOTE)),
+    pushImage: (data, mimeType) => {
+      if (provider.images) return live.pushImage(data, mimeType);
+      if (!see) return live.pushNote(NO_IMAGES_NOTE);
+      // Described first (a few seconds), then into the call as a note; if that fails, the "can't see" note as before.
+      describe([{ type: 'image', data, mediaType: mimeType }], 'They showed you this part of their screen during the call.')
+        .then((seen) => live.pushNote(seen ? `${SEEN_NOTE}${seen}]` : NO_IMAGES_NOTE));
+    },
   };
 }
