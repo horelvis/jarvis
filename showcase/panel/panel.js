@@ -347,7 +347,7 @@
   // The header's Jarvis: your look, reacting to what's going on. A short line beside it when something changes.
   // The same size and detail as the look tiles (fewer dots than that and the faces turn to noise).
   const avatar = liveJarvis($('avatar'), 100, 74, { y: 0.55 });
-  const QUIPS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?', max: 'Hey! Ready when you are.', luna: 'Hi there! What are we up to?', victor: "Good. Let's get down to business.", elena: "Right. What's on the agenda?", leo: 'Fascinating. What shall we look into?', ada: "Hypothesis: we'll get a lot done.", marco: 'Adventure awaits. Where to?', nova: "Let's go explore!", bruno: "Chef's ready. What's cooking?", aria: 'Welcome aboard! How can I help?' };
+  const QUIPS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: "Alright, let's do this.", rita: 'Shall we get to work?' };
   let quipTimer = 0, seen = { look: null, update: null, opened: 0 };
   function quip(text, secs = 2.6) {
     const q = $('saying'), n = $('by');
@@ -1025,6 +1025,56 @@
     const d = new Date(at), today = d.toDateString() === new Date().toDateString();
     return t('Started {time}', { time: d.toLocaleString([], today ? { hour: 'numeric', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) });
   };
+  // A cloud agent (Claude Managed Agents, sidecar managedagents.mjs): the agent, environment and vaults made in the
+  // Claude Console, an Anthropic API key and a spend cap per task. The sidecar checks them with Anthropic before saving;
+  // the key goes to the Keychain and never comes back here (only whether one is saved).
+  const CLOUD = 'cloud-agent';
+  function cloudGroup() {
+    const c = state.cloudAgent ?? {}, open = ui.key === CLOUD, ready = !!(c.key && c.agent && c.environment);
+    if (!open) ui.cloud = null;
+    else if (!ui.cloud) ui.cloud = { key: '', agent: c.agent ?? '', environment: c.environment ?? '', vaults: (c.vaults ?? []).join(', '), cap: c.cap != null ? String(c.cap) : '' };
+    const f = ui.cloud;
+    const field = (id, prop, label, o = {}) => el('span', { className: 'px field' }, el('input', {
+      id, value: f[prop], 'aria-label': label, placeholder: o.placeholder ?? label, type: o.type ?? 'text', autocomplete: 'off', spellcheck: false, maxLength: o.max ?? 200,
+      on: { input: (e) => { f[prop] = e.target.value; }, keydown: (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } } } }));
+    const save = () => {
+      if (!f.key.trim() && !c.key) return $(`${CLOUD}-key`)?.focus();
+      if (!f.agent.trim()) return $(`${CLOUD}-agent`)?.focus();
+      if (!f.environment.trim()) return $(`${CLOUD}-env`)?.focus();
+      send({ type: 'panel_cloudagent', key: f.key.trim(), agent: f.agent.trim(), environment: f.environment.trim(), vaults: f.vaults.trim(), cap: f.cap.trim() });
+      f.key = '';
+    };
+    return group('Cloud agent', 'Works in Anthropic’s cloud on an agent you made in the Claude Console, with its own tools and connections. It keeps going while this Mac is off.', null,
+      el('div', { className: 'setting' },
+        el('span', {}, ready ? `Set up: ${c.agent}` : 'Not set up',
+          el('small', { className: 'wrap', textContent: ready ? (c.cap ? `Up to $${c.cap} per task.` : 'No spend cap per task.') : 'Needs an Anthropic API key and the agent’s and environment’s ids.' })),
+        el('span', { className: 'row-btns' },
+          link(open ? 'Cancel' : ready ? 'Change' : 'Set up', () => toggleKey(CLOUD), { k: `addkey:${CLOUD}`, aria: open ? 'Cancel the cloud agent setup' : 'Set up the cloud agent' }),
+          c.key && !open ? armed('Remove key', 'Confirm', 'cloudkey_remove', 'cloudkey_remove', 'Remove the cloud agent’s API key') : null)),
+      open ? el('div', { className: 'addserver', 'data-anim': `key-${CLOUD}` },
+        el('div', { className: 'keyform' }, field(`${CLOUD}-key`, 'key', 'Anthropic API key', { type: 'password', placeholder: c.key ? 'API key (saved: type a new one to replace it)' : 'Anthropic API key', max: 300 })),
+        el('div', { className: 'keyform' }, field(`${CLOUD}-agent`, 'agent', 'Agent id', { placeholder: 'agent_…', max: 100 }), field(`${CLOUD}-env`, 'environment', 'Environment id', { placeholder: 'env_…', max: 100 })),
+        el('div', { className: 'keyform' }, field(`${CLOUD}-vaults`, 'vaults', 'Vault ids, separated by commas', { placeholder: 'vlt_… (optional)', max: 1000 }), field(`${CLOUD}-cap`, 'cap', 'Spend cap per task, in US dollars', { placeholder: 'Cap per task, $ (optional)', max: 12 })),
+        el('div', { className: 'keyform' }, btn('Save', save, { k: `save:${CLOUD}` }))) : null);
+  }
+  // Container agents (sidecar containerrun.mjs): Claude Code with its own tools in a local Docker container. They need
+  // Docker running and a Claude subscription token from `claude setup-token`, kept in the Keychain (only whether one is
+  // saved comes back here).
+  const CONTAINER = 'container-agent';
+  function containerGroup() {
+    const c = state.containerAgent ?? {}, open = ui.key === CONTAINER;
+    const input = el('input', { type: 'password', id: `key-${CONTAINER}`, autocomplete: 'off', spellcheck: false, placeholder: c.key ? 'Token (saved: paste a new one to replace it)' : 'sk-ant-oat01-…', 'aria-label': 'Claude token for container agents', maxLength: 400 });
+    const save = () => { const v = input.value.trim(); if (!v) return input.focus(); send({ type: 'panel_containerkey', key: v }); input.value = ''; closeKey(); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
+    return group('Container agents', 'Claude Code with its own tools in a Docker container on this Mac that sees only its folder and the public web. Needs Docker (Colima or Docker Desktop) running.', null,
+      el('div', { className: 'setting' },
+        el('span', {}, c.key ? 'Token saved' : 'Not set up',
+          el('small', { className: 'wrap', textContent: c.key ? 'Uses your Claude subscription through this token.' : 'Run `claude setup-token` in a terminal and paste the token it prints.' })),
+        el('span', { className: 'row-btns' },
+          link(open ? 'Cancel' : c.key ? 'Change token' : 'Set up', () => toggleKey(CONTAINER), { k: `addkey:${CONTAINER}`, aria: open ? 'Cancel the container agents setup' : 'Set up container agents' }),
+          c.key && !open ? armed('Remove token', 'Confirm', 'containerkey_remove', 'containerkey_remove', 'Remove the container agents\u2019 token') : null)),
+      open ? el('div', { className: 'keyform', 'data-anim': `key-${CONTAINER}` }, el('span', { className: 'px field' }, input), btn('Save', save, { k: `save:${CONTAINER}` })) : null);
+  }
   function agentsTab() {
     const list = state.agents ?? [];
     if (ui.report && !list.some((a) => a.id === ui.report.id)) ui.report = null;
@@ -1043,9 +1093,11 @@
     return {
       body: [group(null, t('Helpers that work on their own, each in its own folder.'), null),
         state.actions ? null : el('div', { className: 'setting' },
-          el('span', {}, t('Agents need Allow file edits & commands'), el('small', { className: 'wrap', textContent: t('Without it they can’t start.') })),
+          el('span', {}, t('Agents need Allow file edits & commands'), el('small', { className: 'wrap', textContent: t('Without it only cloud and container agents can start.') })),
           link(t('Open General'), () => show('general'), { k: 'agents-general', aria: t('Open the General page to allow file edits and commands') })),
-        el('div', { className: 'group paged' }, box)],
+        el('div', { className: 'group paged' }, box),
+        cloudGroup(),
+        containerGroup()],
       foot: foot(btn(t('New agent'), () => act('askagent', true), { k: 'askagent' }), nav),
     };
   }
@@ -1477,7 +1529,7 @@
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null },
         { name: 'gmail', remote: true, where: 'https://gmailmcp.googleapis.com/mcp/v1', enabled: true, state: 'needs-client', toolCount: 0, error: 'Incompatible auth server: does not support dynamic client registration', redirect: 'http://localhost:41999/oauth/callback', clientId: null, clientSecret: false }],
       uiLang: 'auto', uiLangs: [['auto', 'Automatic'], ['en', 'English'], ['es', 'Español']], uiLangNow: 'en', uiLangAuto: 'en',
-      name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X'], ['max', 'Max'], ['luna', 'Luna'], ['victor', 'Victor'], ['elena', 'Elena'], ['leo', 'Leo'], ['ada', 'Ada'], ['marco', 'Marco'], ['nova', 'Nova'], ['bruno', 'Bruno'], ['aria', 'Aria']],
+      name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
       // ?tts=gemini: Gemini as the voice, its key saved.
