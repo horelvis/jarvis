@@ -317,6 +317,8 @@
       pose: null, look, form,
       kit: Jarvis.ditherKit({
         id: 'panel', label: 'Panel', matrix: true, pixel: 1.3, glow: 0.55, speed: 80, pal: LED,
+        // Drawn at half scale: the characters' fine LEDs would be half a pixel, so they stay 1x here.
+        fine: false,
         // busy: no acts of its own; pose: whatever's going on, except while it's acting something out.
         plugin: (kit) => { K = kit; return { busy: () => true, pose: () => (clock < actUntil ? null : POSES[me.pose]?.(clock) ?? null) }; },
       }).create(env),

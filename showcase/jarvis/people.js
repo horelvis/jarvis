@@ -251,6 +251,34 @@
     for (const i of out) G.lv[i] = 0;
   }
   const flush = (k, G) => { for (let y = 0; y < G.h; y++) for (let x = 0; x < G.w; x++) { const l = G.lv[y * G.w + x]; if (l >= 0) k.put(G.x0 + x, G.y0 + y, l); } };
+  // Twice the resolution, with volume (when the kit offers k.fine, a 2x2 sub-grid in each LED cell): the grid built
+  // for this frame (body, face, outline, swinging hair) is doubled with Scale2x, which rounds off a diagonal step where
+  // its neighbours agree, then shaded on 9 tones (levels 0-4 become 0-8) with light from the top-left: a lit cell
+  // facing up or left gets one tone brighter, one facing down or right one tone darker. The outline stays dark.
+  function fine2x(G) {
+    const w = G.w, h = G.h, W = w * 2, H = h * 2, src = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : G.lv[y * w + x]);
+    const big = new Int8Array(W * H).fill(-1);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const p = src(x, y), a = src(x, y - 1), b = src(x + 1, y), c = src(x - 1, y), d = src(x, y + 1);
+      const i = 2 * y * W + 2 * x;
+      big[i] = c === a && c !== d && a !== b ? a : p;
+      big[i + 1] = a === b && a !== c && b !== d ? b : p;
+      big[i + W] = d === c && d !== b && c !== a ? c : p;
+      big[i + W + 1] = b === d && b !== a && d !== c ? d : p;
+    }
+    const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : big[y * W + x]);
+    const lv = new Int8Array(W * H).fill(-1);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const l = big[y * W + x];
+      if (l <= 0) { lv[y * W + x] = l; continue; }
+      const open = (dx, dy) => at(x + dx, y + dy) <= 0;
+      const v = l * 2 + (open(-1, 0) || open(0, -1) || open(-1, -1) ? 1 : open(1, 0) || open(0, 1) || open(1, 1) ? -1 : 0);
+      lv[y * W + x] = clamp(v, 1, 8);
+    }
+    return { x0: G.x0 * 2, y0: G.y0 * 2, w: W, h: H, lv };
+  }
+  // Fine when the kit can draw fine, else as before.
+  const out = (k, G) => { if (!k.fine) return flush(k, G); const F = fine2x(G); for (let y = 0; y < F.h; y++) for (let x = 0; x < F.w; x++) { const l = F.lv[y * F.w + x]; if (l >= 0) k.fine(F.x0 + x, F.y0 + y, l); } };
   const spring = (st, want, k, c) => {
     const s = (st.swing ??= { x: 0, v: 0 }), dt = Math.min(0.05, st.dt ?? 0.016);
     s.v += ((want - s.x) * k - s.v * c) * dt; s.x += s.v * dt;
@@ -265,14 +293,14 @@
       return 0;
     },
     // The body: cx, cy (cells) the body point, rad its radius in cells. k: { put, L, th }.
-    body(k, cx, cy, rad, st) { flush(k, this.draw(k, Math.round(cx), Math.round(cy), st, rad >= 9 ? 'L' : 'S')); },
+    body(k, cx, cy, rad, st) { out(k, this.draw(k, Math.round(cx), Math.round(cy), st, rad >= 9 ? 'L' : 'S')); },
     // Pointer form: a pixel arrow tip at the hotspot (hx, hy), the head beside it.
     cursor(k, cx, cy, hx, hy, st) {
       const G = this.draw(k, cx + 2, cy + 2, st, 'X');
       const ARROW = ['4', '44', '444', '4444', '44', '.4'];
       ARROW.forEach((row, j) => { for (let i = 0; i < row.length; i++) if (row[i] !== '.') set(G, hx + i, hy + j, 4, 1); });
       outline(G, () => true);
-      flush(k, G);
+      out(k, G);
     },
 
     draw(k, cx, cy, st, size) {
