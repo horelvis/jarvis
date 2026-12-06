@@ -168,6 +168,14 @@ try {
     await s.stop();
     assert.ok(!s.raw.includes(BAD) && !s.err.includes(BAD), 'CP-12: a refused key is not printed either');
   }
+  // A look that's gone (a robot, before they were removed) saved in settings: the next start shows JARVIS instead.
+  {
+    const file = path.join(data, 'Jarvis', 'Data', 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ ...config(), look: 'max' }));
+    const s = start();
+    assert.equal((await hello(s)).look, 'jarvis', 'a removed look falls back to JARVIS');
+    await s.stop();
+  }
 } finally {
   fs.rmSync(home, { recursive: true, force: true });
 }

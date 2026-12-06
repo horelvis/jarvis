@@ -8,14 +8,19 @@ import path from 'node:path';
 import { z } from 'zod';
 import { askedLine, exactWords, userWordsBlock, withWords } from './quote.mjs';
 import { jarvisRoot } from './store.mjs';
+import crypto from 'node:crypto';
+import { containerRun } from './containerrun.mjs';
+import { cloudRun } from './managedagents.mjs';
 import { withRole } from './subagents.mjs';
 
 // ~/Jarvis (datadir.mjs): one visible folder, so no macOS privacy prompt; JARVIS_DATA_DIR moves it for tests.
 export const agentsRoot = jarvisRoot;
-export const AGENT_TYPES = ['maker', 'researcher', 'organizer', 'operator'];
+// cloud: works in an Anthropic-hosted session on the agent set in Settings (managedagents.mjs), not on this Mac.
+// container: Claude Code with its own tools in a local Docker container that sees only its folder (containerrun.mjs).
+export const AGENT_TYPES = ['maker', 'researcher', 'organizer', 'operator', 'cloud', 'container'];
 // What it hands back: files when something was asked to be made, a written answer (to the chat) otherwise.
 export const RETURNS = ['files', 'answer'];
-export const DEFAULT_RETURNS = { maker: 'files', researcher: 'answer', organizer: 'answer', operator: 'answer' };
+export const DEFAULT_RETURNS = { maker: 'files', researcher: 'answer', organizer: 'answer', operator: 'answer', cloud: 'answer', container: 'answer' };
 const returnsOf = (a) => (RETURNS.includes(a?.returns) ? a.returns : DEFAULT_RETURNS[a?.type] ?? 'files');
 // Every type works with files, commands and the web; the screen and the user's lists stay the chat's. The operator is
 // the exception: a long task in other apps, handed over from a Live call, with the chat's own screen tools (their
@@ -170,8 +175,8 @@ function checkPlace(raw, dir) {
   if (!real) return { error: `place ${p} doesn't exist. Give the folder or file you worked on, or a web address.` };
   return { place: { kind: fs.statSync(real).isDirectory() ? 'folder' : 'file', path: real, name: path.basename(real) } };
 }
-/** Claude Code and Codex run their own CLI loop: a message sent meanwhile is taken after the current turn. */
-export const steersAfterTurn = (route) => route === 'claude-code' || route === 'codex';
+/** Claude Code, Codex and a cloud session run their own loop: a message sent meanwhile is taken after the current turn. */
+export const steersAfterTurn = (route) => route === 'claude-code' || route === 'codex' || route === 'cloud';
 
 const REPORT_MAX = 1200;
 /** finish's arguments checked: a short outcome, a report (needed when it returns an answer), where it worked, and
@@ -253,7 +258,9 @@ Today is ${now.toDateString()}.`;
 }
 
 // ---------- the manager ----------
-const LIMITS = { running: 3, local: 1, workMs: 30 * 60_000, turns: 80, beatMs: 60_000, stuckMs: 3 * 60_000, killMs: 3000 };
+// A cloud agent runs elsewhere: it has its own cap and isn't timed here (its session's budget is its limit).
+// A container agent runs Claude Code on this Mac, in Docker: its own cap, and longer turns (the first builds the image).
+const LIMITS = { running: 3, local: 1, cloud: 5, container: 2, containerMs: 90 * 60_000, workMs: 30 * 60_000, turns: 80, beatMs: 60_000, stuckMs: 3 * 60_000, killMs: 3000 };
 const GLYPH = { act_in_app: 'gear', read_window: 'eye', take_screenshot: 'eye', list_windows: 'eye', write_file: 'pen', web_fetch: 'lens', web_search: 'lens', run_command: 'gear', read_file: 'eye', list_files: 'eye', search_files: 'eye' };
 const IMAGE = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' };
 const one = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -262,12 +269,16 @@ const exists = (p) => fs.promises.stat(p).then(() => true, () => false);
 /**
  * deps: fork (node:child_process's), ui (to the overlay), root (~/Jarvis), userName, runner (agentrun.mjs),
  * config: { model() → what to run on, creds(model) → { apiKey, accountId }, allowActions(), image() → this request's
- * snap or null, open(path), reveal(path) }, safety: { checkRead, checkWrite, checkOpen } from safety.mjs, home.
+ * snap or null, open(path), reveal(path), cloud() → cloudSettings (managedagents.mjs) }, safety: { checkRead, checkWrite,
+ * checkOpen } from safety.mjs, home, cloud (managedagents.mjs cloudRun, replaceable for tests).
  */
-export function createAgents({ fork, ui, config, root, userName = 'The user', runner, safety, home = os.homedir(), log = () => {}, now = () => Date.now() }) {
+export function createAgents({ fork, ui, config, root, userName = 'The user', runner, safety, home = os.homedir(), log = () => {}, now = () => Date.now(), cloud = cloudRun, container = containerRun }) {
   const dirOf = path.join(root, 'Agents'), launchAt = now();
   const agents = new Map(), procs = new Map();
   const running = () => [...agents.values()].filter((a) => a.state === 'working' || a.state === 'waiting');
+  const isCloud = (a) => a.type === 'cloud', isContainer = (a) => a.type === 'container';
+  // Agents count against the cap of their own kind: cloud, container, or this Mac's.
+  const pool = (type) => (type === 'cloud' || type === 'container' ? type : 'local');
   const pub = (a) => ({
     id: a.id, title: a.title, type: a.type, sub: a.subLabel ?? null, state: a.state, step: a.step ?? '', tool: a.tool ?? null, started: a.started, ended: a.ended ?? null,
     workMs: a.workMs + (a.state === 'working' && a.workFrom ? now() - a.workFrom : 0), live: a.state === 'working',
@@ -301,9 +312,13 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       const a = await fs.promises.readFile(path.join(dirOf, name, '.agent.json'), 'utf8').then(JSON.parse, () => null);
       if (!a?.id || agents.has(a.id) || !AGENT_TYPES.includes(a.type)) continue;
       Object.assign(a, { dir: path.join(dirOf, name), folder: name, ask: null, workFrom: null });
-      if (a.state === 'working' || a.state === 'waiting') { a.state = 'stopped'; a.reason = 'Jarvis closed'; a.ended = a.ended ?? now(); a.seen = true; a.told = true; await record(a); }
+      // A cloud agent went on working in its session: attach to it again (below). Any other was cut off.
+      const live = a.state === 'working' || a.state === 'waiting';
+      if (live && isCloud(a) && a.cloud?.session) { Object.assign(a, { state: 'working', workFrom: now() }); agents.set(a.id, a); continue; }
+      if (live) { a.state = 'stopped'; a.reason = 'Jarvis closed'; a.ended = a.ended ?? now(); a.seen = true; a.told = true; await record(a); }
       if (now() - (a.ended ?? a.started ?? 0) < 30 * 24 * 3600_000) agents.set(a.id, a);
     }
+    for (const a of agents.values()) if (isCloud(a) && a.state === 'working' && !procs.has(a.id)) await attachCloud(a);
   })().catch((e) => log('agents_load', { error: String(e.message) }));
 
   const newId = () => { for (;;) { const id = `a${Math.random().toString(36).slice(2, 5)}`; if (!agents.has(id)) return id; } };
@@ -319,16 +334,30 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     if (subagent && !sub && !inherited && AGENT_TYPES.includes(String(subagent).toLowerCase())) { type = type ?? String(subagent).toLowerCase(); subagent = null; }
     if (subagent && !sub && !inherited) throw new Error(`There's no subagent "${subagent}" on the crew. Use one of the subagents listed in your instructions, or leave subagent out.`);
     if (sub) { type = type ?? sub.type; brief = withRole(sub, String(brief ?? '')); }
-    if (!config.allowActions()) throw new Error(actionsOff);
+    // Carrying on a cloud or container agent: its own kind of run, whatever type was given with it.
+    { const prev = cont ? agents.get(String(cont)) : null; if (prev && (prev.type === 'cloud' || prev.type === 'container')) type = prev.type; }
+    if (type !== 'cloud' && type !== 'container' && !config.allowActions()) throw new Error(actionsOff); // those don't act on this Mac
     if (!AGENT_TYPES.includes(type)) throw new Error(`type must be one of ${AGENT_TYPES.join(', ')}.`);
     if (returns != null && !RETURNS.includes(returns)) throw new Error(`returns must be one of ${RETURNS.join(', ')}.`);
     if (!String(brief ?? '').trim()) throw new Error('The brief is empty: say everything the agent needs, it sees none of this conversation.');
-    const md = await config.model(sub ? { spec: sub.spec, slot: sub.slot } : modelName ? String(modelName) : undefined); // a model they named for it, else the usual
+    let md, cs = null;
+    if (type === 'cloud') {
+      // Its model, tools and connections are the cloud agent's own (set in the Console); here only its settings.
+      cs = (await config.cloud?.()) ?? { error: 'cloud agents are not set up (Settings → Agents → Cloud agent)' };
+      if (cs.error) throw new Error(`Can't start a cloud agent: ${cs.error}. Tell ${userName}.`);
+      if (Array.isArray(inputs) && inputs.length) throw new Error("A cloud agent can't take files from this Mac: it works in the cloud. Put what it needs in the brief, or use another type.");
+      md = { provider: 'anthropic', model: cs.agent, route: 'cloud' };
+    } else if (type === 'container') {
+      // Claude Code in its container, on the user's subscription token through the sidecar's proxy (containerrun.mjs).
+      cs = (await config.container?.()) ?? { error: 'container agents are not set up (Settings → Agents → Container agents)' };
+      if (cs.error) throw new Error(`Can't start a container agent: ${cs.error}. Tell ${userName}.`);
+      md = { provider: 'anthropic', model: 'claude-code', route: 'container' };
+    } else md = await config.model(sub ? { spec: sub.spec, slot: sub.slot } : modelName ? String(modelName) : undefined); // a model they named for it, else the usual
     // What they said this turn, verbatim (sidekick.mjs); a scheduled run belongs to no turn.
     const words = scheduled ? '' : String(config.userWords?.() ?? '').trim();
     if (type === 'operator' && running().some((x) => x.type === 'operator')) throw new Error(`An operator is already working on the screen, and two would fight over the mouse and keys. Tell ${userName}: wait for it, or stop it and ask again.`);
-    const cap = md.provider === 'local' ? LIMITS.local : LIMITS.running, busy = running().length;
-    if (busy >= cap) throw new Error(`${busy} agent${busy === 1 ? ' is' : 's are'} already working, and ${cap} at once is the most${md.provider === 'local' ? ' on a local model' : ''}. Tell ${userName}: they can stop one (or wait for one to finish) and ask again.`);
+    const cap = pool(type) !== 'local' ? LIMITS[type] : md.provider === 'local' ? LIMITS.local : LIMITS.running, busy = running().filter((x) => pool(x.type) === pool(type)).length;
+    if (busy >= cap) throw new Error(`${busy} ${pool(type) !== 'local' ? `${type} ` : ''}agent${busy === 1 ? ' is' : 's are'} already working, and ${cap} at once is the most${md.provider === 'local' ? ' on a local model' : ''}. Tell ${userName}: they can stop one (or wait for one to finish) and ask again.`);
     let to = null;
     if (deliverTo) {
       to = path.resolve(String(deliverTo).replace(/^~(?=$|\/|\\)/, home));
@@ -375,7 +404,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       given.push(`inputs/${path.basename(dest)}`);
     }
     let before = '';
-    if (a.runs > 1) {
+    if (a.runs > 1 && !isCloud(a) && !isContainer(a)) { // a cloud or Claude Code session remembers its earlier runs itself
       const hist = await fs.promises.readFile(path.join(a.dir, 'history.md'), 'utf8').catch(() => '');
       before = `\n\nThis continues earlier work in your folder. Earlier runs:\n${hist.slice(-4000)}\nFiles so far:\n${(await listFiles(a.dir)).join('\n') || '(none)'}`;
     }
@@ -385,6 +414,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     const content = images.length ? [{ type: 'text', text }, ...images] : text;
     await saveState(a);
     agents.set(a.id, a);
+    if (isContainer(a)) { runContainer(a, cs, text); tell('launch', a); log('agent_start', { id: a.id, type: a.type, provider: md.provider, model: md.model, route: md.route, run: a.runs }); return a; }
+    if (isCloud(a)) { await attachCloud(a, { settings: cs, text }); tell('launch', a); log('agent_start', { id: a.id, type: a.type, provider: md.provider, model: md.model, route: md.route, run: a.runs }); return a; }
     spawn(a, { t: 'start', agent: { id: a.id, type: a.type, dir: a.dir, deliverTo: a.deliverTo, returns: a.returns, userName, allow: config.allowActions(), readOnly: config.readOnly?.() ?? [], hands: config.hands?.() ?? null, maxTurns: LIMITS.turns }, model: md, content });
     tell('launch', a);
     log('agent_start', { id: a.id, type: a.type, provider: md.provider, model: md.model, route: md.route, run: a.runs });
@@ -393,14 +424,56 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
 
   function spawn(a, startMsg) {
     const child = fork(runner, [], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'], serialization: 'advanced', env: { ...process.env, JARVIS_AGENT: a.id } });
+    for (const s of [child.stdout, child.stderr]) s?.on('data', (d) => process.stderr.write(`[agent ${a.id}] ${d}`));
+    follow(a, child);
+    child.send(startMsg);
+  }
+  // A cloud agent: the same messages as a child process (managedagents.mjs), from its session. With no text it
+  // attaches to the session it already has (after a restart); with text, it sends it there or starts one.
+  async function attachCloud(a, { settings = null, text = '' } = {}) {
+    settings = settings ?? (await Promise.resolve(config.cloud?.()).catch((e) => ({ error: String(e?.message ?? e) })));
+    if (!settings || settings.error) {
+      Object.assign(a, { state: 'failed', reason: `Couldn't reach its cloud session: ${settings?.error ?? 'cloud agents are not set up'}`, ended: now(), told: false, workFrom: null });
+      record(a).then(() => tell('fail', a));
+      return;
+    }
+    follow(a, cloud({ settings, dir: a.dir, title: a.title, text, session: a.cloud?.session ?? null, outputs: a.cloud?.outputs ?? [], finish: cloudResult(a), log }));
+  }
+  // A container agent: one turn of Claude Code in its container (containerrun.mjs). Its session is its own: a follow-up
+  // resumes it once Claude Code has written it (.claude/projects/<cwd>/<id>.jsonl), and a turn stopped before then
+  // starts the same id fresh. Claude Code refuses both the other ways round.
+  function runContainer(a, ready, text) {
+    a.container = { ...(a.container ?? {}), session: a.container?.session ?? crypto.randomUUID() };
+    delete a.container.ran;
+    const resume = sessionWritten(a.dir, a.container.session);
+    follow(a, container({ agentId: a.id, dir: a.dir, text, sessionId: a.container.session, resume, userName, host: ready.host, docker: ready.docker, proxy: ready.proxy,
+      finish: (body, rels) => answerResult(a, body, rels.map((rel) => ({ rel })), 'container'), log }));
+  }
+  function follow(a, child) {
     const p = { child, beat: now(), event: now(), end: null, stopping: null, kill: null };
     procs.set(a.id, p);
-    for (const s of [child.stdout, child.stderr]) s?.on('data', (d) => process.stderr.write(`[agent ${a.id}] ${d}`));
     child.on('message', (m) => onMessage(a, p, m));
     child.on('error', (e) => log('agent_error', { id: a.id, error: String(e.message) }));
     // close, not exit: it comes after the last IPC message has been read.
     child.on('close', (code, signal) => finish(a, p, code, signal));
-    child.send(startMsg);
+  }
+  // A cloud or container agent's last message is its answer: the first line is the outcome, the message (cut to fit)
+  // the report, and a long one is saved whole as files/answer.md next to what it made.
+  const cloudResult = (a) => (text, made = []) => answerResult(a, text, made, 'cloud');
+  function answerResult(a, text, made, kind) {
+    const body = String(text ?? '').trim() || `The ${kind} agent finished without writing anything.`;
+    const first = body.split('\n').map((l) => l.replace(/^[#>*\s-]+/, '').trim()).find(Boolean) ?? body;
+    const files = made.map((f) => ({ path: f.rel, what: `from the ${kind} agent` }));
+    let report = body;
+    if (body.replace(/[ \t]+/g, ' ').length > REPORT_MAX) {
+      let name = 'answer.md'; // never over a file it made with that name
+      for (let i = 2; fs.existsSync(path.join(a.dir, 'files', name)); i++) name = `answer ${i}.md`;
+      try { fs.mkdirSync(path.join(a.dir, 'files'), { recursive: true }); fs.writeFileSync(path.join(a.dir, 'files', name), body, { flag: 'wx' }); files.unshift({ path: `files/${name}`, what: 'the whole answer' }); } catch {}
+      report = `${body.slice(0, REPORT_MAX - 60).trimEnd()}… (the full answer is in files/${name})`;
+    }
+    if (kind === 'cloud') a.cloud = { ...(a.cloud ?? {}), outputs: [...(a.cloud?.outputs ?? []), ...made.map((f) => f.id)] };
+    const r = checkFinish({ outcome: one(first, 89), report, files }, { dir: a.dir, returns: 'answer' });
+    return r.result ?? { outcome: one(first, 89), report: one(body, REPORT_MAX), place: null, needs_you: null, files: [] };
   }
 
   function onMessage(a, p, m) {
@@ -424,7 +497,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     else if (m.t === 'creds') {
       Promise.resolve().then(() => config.creds(a.model)).then((c) => ({ apiKey: c?.accessToken ?? c?.apiKey, accountId: c?.accountId }), (e) => ({ error: String(e?.message ?? e) }))
         .then((value) => { if (p.child.connected) p.child.send({ t: 'reply', id: m.id, value }); });
-    } else if (m.t === 'finish') a.result = m.result;
+    } else if (m.t === 'session') { a.cloud = { ...(a.cloud ?? {}), session: m.id }; saveState(a); } // a cloud agent's session, to attach to it again
+    else if (m.t === 'finish') a.result = m.result;
     else if (m.t === 'end') p.end = m;
   }
   function resume(a) {
@@ -477,7 +551,9 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     const t = now();
     for (const a of running()) {
       const p = procs.get(a.id);
-      if (!p || p.stopping) continue;
+      if (!p || p.stopping || isCloud(a)) continue;
+      // A container turn may build its image first (minutes with no events): its time limit only, and its heartbeat.
+      if (isContainer(a)) { if (pub(a).workMs > LIMITS.containerMs) stop(a.id, { state: 'failed', reason: 'Took longer than 90 minutes' }); else if (t - p.beat > LIMITS.beatMs) stop(a.id, { state: 'failed', reason: 'Froze (no heartbeat for a minute)' }); continue; }
       if (pub(a).workMs > LIMITS.workMs) stop(a.id, { state: 'failed', reason: 'Took longer than 30 minutes' });
       else if (t - p.beat > LIMITS.beatMs) stop(a.id, { state: 'failed', reason: 'Froze (no heartbeat for a minute)' });
       else if (a.state === 'working' && t - p.event > LIMITS.stuckMs) stop(a.id, { state: 'failed', reason: 'Got stuck (nothing happened for 3 minutes)' });
@@ -541,6 +617,10 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   async function steer(id, message) {
     const a = agents.get(String(id)), p = procs.get(String(id));
     if (!a) throw new Error(`No agent ${id}. The ids are in the Agents part of the live state.`);
+    // A cloud session waiting for a yes takes nothing else until it has one.
+    if (p && isCloud(a) && a.state === 'waiting') throw new Error(`${a.id} is waiting for ${userName}'s yes on "${a.ask?.question ?? 'a tool'}": answer that first (answer_agent with their answer), then tell it more.`);
+    // A container turn takes its brief when it starts: more words wait for the next one.
+    if (p && isContainer(a) && a.state === 'working') throw new Error(`${a.id} is still working in its container and can't take more words mid-turn. Tell ${userName}: tell it again when it finishes (it carries on in the same session), or stop it and start it again.`);
     if (p && (a.state === 'working' || a.state === 'waiting')) {
       p.child.send({ t: 'steer', text: withWords(message, userName, config.userWords?.()) });
       return `Passed on to ${a.id}. It takes it into account ${steersAfterTurn(a.model?.route) ? 'after its current turn' : 'right away'}.`;
@@ -559,7 +639,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const tools = [
     {
       name: 'send_agent',
-      description: `Start a background agent: it works on its own in its own folder (~/Jarvis/Agents) while you keep talking, and shows as a row in the top-right corner of the screen. Use it when ${userName} asks for an agent or for work in the background, or for long hands-off work (a website, a document or slides, deep research, tidying a folder) after offering it and hearing yes. Never for a quick answer or anything on the screen. type: maker (makes files: pages, documents, code, pictures), researcher (finds things out on the web and writes notes), organizer (moves and renames files, with one yes for the batch), operator (works other apps on the screen for a long multi-step task, with the same Allow prompts: only when the live state says to use one). title: 2 to 5 words for its row. brief: everything it needs, complete and specific, because it sees none of this conversation: what to make or find, for whom, the style, every name and detail ${userName} gave (quote their own words where they matter, never reword a name or a number), and what done looks like. Their exact words are attached to the brief for you, so the agent always has them. subagent: a specialist from the Subagents list in the live state (its type and model are then set for you, so type and model can be left out); give it a prompt for its own part of the job. model: only when they named a model for this agent ("use Gemini for it", "have Opus do it"): its name as they said it; otherwise leave it out. inputs: paths of files it should have, or "snap" for the picture sent with this request. deliver_to: a folder they named for the result ("on my Desktop" → ~/Desktop). continue: the id of a finished agent, to carry on in its folder. returns: files when they asked for something made (a page, a document, slides, a picture, "save it as…"); answer when they want something found out or done (a question, a check, tidying, a lookup), and then it reports back to you, with no file. Left out: files for a maker, answer otherwise. Once it starts, say nothing more: its launch on screen is your reply.`,
+      description: `Start a background agent: it works on its own in its own folder (~/Jarvis/Agents) while you keep talking, and shows as a row in the top-right corner of the screen. Use it when ${userName} asks for an agent or for work in the background, or for long hands-off work (a website, a document or slides, deep research, tidying a folder) after offering it and hearing yes. Never for a quick answer or anything on the screen. type: maker (makes files: pages, documents, code, pictures), researcher (finds things out on the web and writes notes), organizer (moves and renames files, with one yes for the batch), operator (works other apps on the screen for a long multi-step task, with the same Allow prompts: only when the live state says to use one), cloud (works in Anthropic's cloud on the cloud agent ${userName} set up in Settings, with that agent's own tools and connections, such as their email: for a task that should go on while this Mac is closed or off, or a one-off job on their accounts; it can't see or use files on this Mac, so give no inputs, and it answers with a report), container (Claude Code with its own tools in a sandboxed Docker container on this Mac that sees only its folder and the public web: for coding, data work or anything that runs commands, without touching the rest of the Mac; it can take files as inputs, and answers with a report and the files it made; it needs Docker running and a Claude token in Settings). title: 2 to 5 words for its row. brief: everything it needs, complete and specific, because it sees none of this conversation: what to make or find, for whom, the style, every name and detail ${userName} gave (quote their own words where they matter, never reword a name or a number), and what done looks like. Their exact words are attached to the brief for you, so the agent always has them. subagent: a specialist from the Subagents list in the live state (its type and model are then set for you, so type and model can be left out); give it a prompt for its own part of the job. model: only when they named a model for this agent ("use Gemini for it", "have Opus do it"): its name as they said it; otherwise leave it out. inputs: paths of files it should have, or "snap" for the picture sent with this request. deliver_to: a folder they named for the result ("on my Desktop" → ~/Desktop). continue: the id of a finished agent, to carry on in its folder. returns: files when they asked for something made (a page, a document, slides, a picture, "save it as…"); answer when they want something found out or done (a question, a check, tidying, a lookup), and then it reports back to you, with no file. Left out: files for a maker, answer otherwise. Once it starts, say nothing more: its launch on screen is your reply.`,
       parameters: z.object({
         type: z.enum(AGENT_TYPES).optional(), subagent: z.string().max(40).optional(), title: z.string().min(1).max(60), brief: z.string().min(1).max(8000),
         inputs: z.array(z.string().max(500)).max(10).optional(), deliver_to: z.string().max(500).optional(), continue: z.string().max(12).optional(),
@@ -606,8 +686,21 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     // The overlay (re)loaded: it gets every agent still working, and failures not yet dismissed.
     sync: () => { for (const a of agents.values()) if (a.state === 'working' || a.state === 'waiting' || (a.state === 'failed' && !a.seen)) tell('update', a); },
     setAllow: (on) => { for (const p of procs.values()) if (p.child.connected) p.child.send({ t: 'allow', on: !!on }); },
-    stopAll: () => { clearInterval(watch); for (const id of procs.keys()) stop(id, { state: 'stopped', reason: 'Jarvis closed' }); },
+    // Jarvis closing: local agents stop; a cloud agent's session goes on, and the next start attaches to it again.
+    stopAll: () => {
+      clearInterval(watch);
+      for (const [id, p] of [...procs]) {
+        const a = agents.get(id);
+        if (a && isCloud(a) && p.child.detach) { p.child.detach(); procs.delete(id); saveState(a); } else stop(id, { state: 'stopped', reason: 'Jarvis closed' });
+      }
+    },
   };
+}
+
+/** Whether Claude Code has written session `id` in an agent's folder (it does so shortly after it starts a turn). */
+export function sessionWritten(dir, id) {
+  const projects = path.join(dir, '.claude', 'projects');
+  try { return fs.readdirSync(projects).some((d) => fs.existsSync(path.join(projects, d, `${id}.jsonl`))); } catch { return false; }
 }
 
 // What's in an agent's folder, as paths from it (state and history left out), at most 60.
