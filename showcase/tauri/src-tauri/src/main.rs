@@ -2017,6 +2017,9 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
             if msg.get("enabled").and_then(Value::as_bool) == Some(true) {
                 app.state::<Voice>().1.store(0, Ordering::Relaxed);
                 start_voice(app);
+                // First, so the mic is already closed when the wake word is switched on below.
+                let mic_off = msg.get("micOff").and_then(Value::as_bool).unwrap_or(false);
+                to_voice(app, &json!({ "cmd": "mic_off", "on": mic_off }));
                 let mute = msg.get("mute").and_then(Value::as_bool).unwrap_or(true);
                 to_voice(app, &json!({ "cmd": "mute", "on": mute }));
                 let sound = msg.get("sound").and_then(Value::as_bool).unwrap_or(true);

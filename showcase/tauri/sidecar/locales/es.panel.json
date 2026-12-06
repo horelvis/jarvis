@@ -452,5 +452,6 @@
   "The voice needs a download": "La voz necesita una descarga",
   "Search settings": "Buscar en ajustes",
   "Search results": "Resultados de la búsqueda",
-  "No settings match “{q}”.": "Ningún ajuste coincide con «{q}»."
+  "No settings match “{q}”.": "Ningún ajuste coincide con «{q}».",
+  "I don’t listen at all: no wake word, talk keys, auto-listen or Live.": "No escucho nada: ni palabra de activación, ni teclas para hablar, ni escucha automática, ni Live."
 }

@@ -921,7 +921,9 @@
     const needs = (hint) => (v.on ? hint : t('Needs Voice control on'));
     const tabs = [['talking', t('Talking')], ['handsfree', t('Hands-free')]], tb = pageTab('listening', tabs);
     const head = el('div', { className: 'mhead' }, tabRow(t('Listening'), 'listen-panel', tabs, tb, (id) => { ui.tabs.listening = id; }));
-    return [head, tabPanel('listen-panel', tb, tb === 'talking'
+    // Mic off: above both tabs, since it overrides everything on them.
+    const off = group(null, null, null, toggle(t('Microphone off'), t('I don’t listen at all: no wake word, talk keys, auto-listen or Live.'), v.micOff, () => act('micoff'), 'micoff'));
+    return [head, off, tabPanel('listen-panel', tb, tb === 'talking'
       ? group(null, t('Speak instead of typing.'), null,
         toggle(t('Voice control'), v.download
           ? (v.download.status === 'downloading' ? t('Downloading the voice model… {pct}%', { pct: v.download.pct }) : v.download.status === 'error' ? t('The download failed') : t('Needs a {size} download', { size: v.download.size }))

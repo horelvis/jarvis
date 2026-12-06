@@ -60,5 +60,9 @@
   "Automatic follows your computer: now {lang}.": "Automático sigue a tu equipo: ahora {lang}.",
   "Listening…": "Escuchando…",
   "Listening… tap again to send": "Escuchando… pulsa otra vez para enviar",
-  "Menus, this panel and the setup guide. What I say aloud follows the language you speak.": "Los menús, este panel y la guía. Lo que digo en voz alta sigue el idioma en que hablas."
+  "Menus, this panel and the setup guide. What I say aloud follows the language you speak.": "Los menús, este panel y la guía. Lo que digo en voz alta sigue el idioma en que hablas.",
+  "Microphone off": "Micrófono apagado",
+  "Turn Microphone Off": "Apagar el micrófono",
+  "Turn Microphone On": "Encender el micrófono",
+  "My microphone is off. Turn it back on from the Jarvis menu or the panel.": "Tengo el micrófono apagado. Vuelve a encenderlo desde el menú de Jarvis o el panel."
 }
