@@ -29,6 +29,11 @@ an Anthropic-hosted session on the agent, environment and vaults you made in the
 key, and Anthropic keeps that session's history until you delete it there. Jarvis saves the agent's answer and the
 files it made in the agent's folder under `Agents/`.
 
+**Container agents**, only if you set them up (Settings → Agents) and ask for one, run Claude Code in a Docker
+container on your computer. Its requests to the model go to Anthropic on your Claude subscription, with the token you
+saved for them. The agent can also reach public websites through the container's gate, but not your other files, your
+network or this computer's other programs. What it makes stays in the agent's folder under `Agents/`.
+
 **GitHub** is used to download a skill when you ask Jarvis to install one
 (the link you gave, or the page it found for it).
 
@@ -101,7 +106,7 @@ permission states, and your settings. Keys, tokens, email addresses, names, your
 first. Nothing is uploaded: it stays on your computer unless you choose to send it (for example by attaching it to a
 GitHub issue).
 
-Your Fish Audio key, your Gemini voice key, the cloud agent's Anthropic key and the keys for your connections are kept in the macOS Keychain, encrypted with DPAPI on Windows, or in your desktop's keyring
+Your Fish Audio key, your Gemini voice key, the cloud agent's Anthropic key, the container agents' Claude token and the keys for your connections are kept in the macOS Keychain, encrypted with DPAPI on Windows, or in your desktop's keyring
 (through the Secret Service) on Linux.
 
 You can see what Jarvis remembers on the panel's **Memory** page, and remove it with **Forget** or
