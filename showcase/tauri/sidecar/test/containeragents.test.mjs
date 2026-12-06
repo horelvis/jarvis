@@ -10,6 +10,13 @@ import { AGENT_TYPES, DEFAULT_RETURNS, createAgents, toolsFor } from '../agents.
 import { containerRun } from '../containerrun.mjs';
 import { checkLink, checkOpen, checkRead, checkWrite } from '../safety.mjs';
 
+// Claude Code keeps a session in .claude/projects/<cwd>/<id>.jsonl; the fakes write it there as the real one does.
+const agentDirOf = (args) => args.find((v) => v.endsWith(':/agent:ro')).slice(0, -':/agent:ro'.length);
+const writeSession = (args) => {
+  const id = args[args.indexOf('--session-id') + 1] ?? args[args.indexOf('--resume') + 1];
+  const d = path.join(agentDirOf(args), '.claude', 'projects', '-agent-work');
+  fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `${id}.jsonl`), '{}\n');
+};
 const until = async (ok, ms = 5000) => { for (const t0 = Date.now(); !ok() && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 10)); };
 assert.ok(AGENT_TYPES.includes('container'));
 assert.equal(DEFAULT_RETURNS.container, 'answer');
@@ -26,8 +33,9 @@ const spawn = (bin, args) => {
   p.finish = () => { p.stdout.write(`${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: reply })}\n`); p.stdout.end(); p.stderr.end(); setImmediate(() => p.emit('close', 0)); };
   turns.push(p);
   setImmediate(() => {
+    writeSession(args);
     p.stdout.write(`${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'Working on it' }] } })}\n`);
-    if (write) { const dir = args.find((v) => v.endsWith(':/agent:ro')).slice(0, -':/agent:ro'.length); fs.writeFileSync(path.join(dir, write), 'made'); }
+    if (write) fs.writeFileSync(path.join(agentDirOf(args), write), 'made');
     if (!hold) p.finish();
   });
   return p;
@@ -119,5 +127,46 @@ mgr2.stopAll();
   assert.match(panel, /send\(\{ type: 'panel_containerkey', key: v \}\)/);
   assert.match(panel, /containerGroup\(\)/);
   assert.match(rust, /"panel_containerkey"/);
+}
+
+// Regressions from the verifier.
+// B1: a follow-up resumes the session only once Claude Code has written it: a first turn stopped before then (the
+// file comes up to half a second after it starts) starts the same id fresh, and once the file is there it's resumed.
+// Either way, never the call Claude Code refuses ("already in use", or "No conversation found").
+{
+  let writes = false, done = false;
+  const turns2 = [];
+  const spawn2 = (bin, args) => {
+    const p = new EventEmitter();
+    Object.assign(p, { args, input: '', stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough() });
+    p.stdin.on('data', (c) => { p.input += c; });
+    p.finish = () => { if (done) p.stdout.write(`${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Done.' })}\n`); p.stdout.end(); p.stderr.end(); setImmediate(() => p.emit('close', done ? 0 : 137)); };
+    turns2.push(p);
+    setImmediate(() => { p.stdout.write(`${JSON.stringify({ type: 'system', subtype: 'init', session_id: 'x' })}\n`); if (writes) writeSession(args); if (done) p.finish(); });
+    return p;
+  };
+  ready = { host, docker, proxy: { secret: 'k' } };
+  const mgr3 = createAgents({ fork, ui: () => {}, config, root, userName: 'Ken', runner: '/x', safety: { checkRead, checkWrite, checkOpen, checkLink }, home, container: (o) => containerRun({ ...o, spawn: spawn2 }) });
+  // Stopped once Claude Code's init line was read (50 ms after it starts), as the verifier did.
+  const cut = async (d) => { await until(() => turns2.length && turns2.at(-1).args); await new Promise((r) => setTimeout(r, 50)); mgr3.stop(d.id); turns2.at(-1).finish(); await until(() => d.state === 'stopped'); };
+  // Stopped before its session was written: the next turn starts the same id fresh.
+  const d = await mgr3.start({ type: 'container', title: 'Cut short', brief: 'Start something' });
+  await cut(d);
+  await mgr3.start({ type: 'container', title: 'Cut short', brief: 'Try again', continue: d.id });
+  await cut(d);
+  let t = turns2.at(-1);
+  assert.equal(t.args[t.args.indexOf('--session-id') + 1], d.container.session, 'no session file yet: the same id, fresh');
+  assert.ok(!t.args.includes('--resume'));
+  // Stopped once it was written (continued with the wrong type by mistake: its own type wins): resumed.
+  writes = true;
+  await mgr3.start({ type: 'container', title: 'Cut short', brief: 'Once more', continue: d.id });
+  await cut(d);
+  writes = false; done = true;
+  await mgr3.start({ type: 'maker', title: 'Cut short', brief: 'Carry on', continue: d.id });
+  await until(() => d.state === 'done');
+  t = turns2.at(-1);
+  assert.equal(t.args[t.args.indexOf('--resume') + 1], d.container.session, 'its session file is there: resumed');
+  assert.ok(!t.args.includes('--session-id'));
+  mgr3.stopAll();
 }
 console.log('container agents tests: passed');

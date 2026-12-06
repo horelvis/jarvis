@@ -138,6 +138,8 @@ export function createContainerHost({ docker, proxyPort, internet = true, imageD
 /** Claude Code's stream-json lines → what the run cares about. */
 export function parseLine(line) {
   if (!line || typeof line !== 'object' || line.parent_tool_use_id) return [];
+  // Claude Code has made its session file by now (before the model answers): a later turn must resume it.
+  if (line.type === 'system' && line.subtype === 'init') return [{ type: 'init' }];
   if (line.type === 'assistant') {
     const out = [];
     for (const b of Array.isArray(line.message?.content) ? line.message.content : []) {

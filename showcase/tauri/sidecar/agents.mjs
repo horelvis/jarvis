@@ -334,6 +334,8 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     if (subagent && !sub && !inherited && AGENT_TYPES.includes(String(subagent).toLowerCase())) { type = type ?? String(subagent).toLowerCase(); subagent = null; }
     if (subagent && !sub && !inherited) throw new Error(`There's no subagent "${subagent}" on the crew. Use one of the subagents listed in your instructions, or leave subagent out.`);
     if (sub) { type = type ?? sub.type; brief = withRole(sub, String(brief ?? '')); }
+    // Carrying on a cloud or container agent: its own kind of run, whatever type was given with it.
+    { const prev = cont ? agents.get(String(cont)) : null; if (prev && (prev.type === 'cloud' || prev.type === 'container')) type = prev.type; }
     if (type !== 'cloud' && type !== 'container' && !config.allowActions()) throw new Error(actionsOff); // those don't act on this Mac
     if (!AGENT_TYPES.includes(type)) throw new Error(`type must be one of ${AGENT_TYPES.join(', ')}.`);
     if (returns != null && !RETURNS.includes(returns)) throw new Error(`returns must be one of ${RETURNS.join(', ')}.`);
@@ -438,10 +440,12 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     follow(a, cloud({ settings, dir: a.dir, title: a.title, text, session: a.cloud?.session ?? null, outputs: a.cloud?.outputs ?? [], finish: cloudResult(a), log }));
   }
   // A container agent: one turn of Claude Code in its container (containerrun.mjs). Its session is its own: a follow-up
-  // resumes it once a turn has run in it.
+  // resumes it once Claude Code has written it (.claude/projects/<cwd>/<id>.jsonl), and a turn stopped before then
+  // starts the same id fresh. Claude Code refuses both the other ways round.
   function runContainer(a, ready, text) {
-    const resume = !!a.container?.ran;
     a.container = { ...(a.container ?? {}), session: a.container?.session ?? crypto.randomUUID() };
+    delete a.container.ran;
+    const resume = sessionWritten(a.dir, a.container.session);
     follow(a, container({ agentId: a.id, dir: a.dir, text, sessionId: a.container.session, resume, userName, host: ready.host, docker: ready.docker, proxy: ready.proxy,
       finish: (body, rels) => answerResult(a, body, rels.map((rel) => ({ rel })), 'container'), log }));
   }
@@ -475,7 +479,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   function onMessage(a, p, m) {
     if (!m || typeof m !== 'object') return;
     p.beat = now();
-    if (m.t === 'tick') { p.event = now(); if (isContainer(a) && a.container && !a.container.ran) { a.container.ran = true; saveState(a); } }
+    if (m.t === 'tick') p.event = now();
     else if (m.t === 'tool') { p.event = now(); a.tool = GLYPH[m.name] ?? null; update(a); }
     else if (m.t === 'ui' && m.m?.kind === 'hands') ui(m.m); // an operator acting: clicks go through the overlay
     else if (m.t === 'turn') {
@@ -691,6 +695,12 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       }
     },
   };
+}
+
+/** Whether Claude Code has written session `id` in an agent's folder (it does so shortly after it starts a turn). */
+export function sessionWritten(dir, id) {
+  const projects = path.join(dir, '.claude', 'projects');
+  try { return fs.readdirSync(projects).some((d) => fs.existsSync(path.join(projects, d, `${id}.jsonl`))); } catch { return false; }
 }
 
 // What's in an agent's folder, as paths from it (state and history left out), at most 60.
