@@ -289,9 +289,19 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const tell = (type, a) => ui({ kind: 'agents', e: { type, agent: pub(a) } });
   const pending = new Map(); // id → timer: progress updates go out at most every 300 ms
   const update = (a) => { if (pending.has(a.id)) return; pending.set(a.id, setTimeout(() => { pending.delete(a.id); if (agents.get(a.id) === a) tell('update', a); }, 300)); };
+  // An agent's record is saved one write at a time, each to a temporary file renamed over it: two saves close together
+  // (a tick and the end) never interleave, and a reader never sees half a file.
+  const saving = new Map(); // id → the last save
   const saveState = (a) => {
     const { workFrom, ...keep } = a;
-    return fs.promises.writeFile(path.join(a.dir, '.agent.json'), JSON.stringify({ ...keep, workMs: pub(a).workMs }, null, 2)).catch((e) => log('agent_save', { id: a.id, error: String(e.message) }));
+    const body = JSON.stringify({ ...keep, workMs: pub(a).workMs }, null, 2), file = path.join(a.dir, '.agent.json'), tmp = `${file}.tmp`;
+    const run = (saving.get(a.id) ?? Promise.resolve())
+      .then(() => fs.promises.writeFile(tmp, body))
+      .then(() => fs.promises.rename(tmp, file))
+      .catch((e) => log('agent_save', { id: a.id, error: String(e.message) }))
+      .finally(() => { if (saving.get(a.id) === run) saving.delete(a.id); });
+    saving.set(a.id, run);
+    return run;
   };
   const stamp = (t) => `${dayOf(new Date(t))} ${clockOf(new Date(t))}`;
   async function record(a) {
@@ -710,7 +720,7 @@ async function listFiles(dir) {
     for (const e of await fs.promises.readdir(path.join(dir, rel), { withFileTypes: true }).catch(() => [])) {
       if (out.length >= 60) return;
       const r = rel ? `${rel}/${e.name}` : e.name;
-      if (!rel && (e.name === '.agent.json' || e.name === 'history.md' || e.name === 'work')) continue;
+      if (!rel && (e.name === '.agent.json' || e.name === '.agent.json.tmp' || e.name === 'history.md' || e.name === 'work')) continue;
       if (e.isDirectory()) { if (e.name !== 'node_modules' && !e.name.startsWith('.')) await walk(r); } else out.push(r);
     }
   };
