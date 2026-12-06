@@ -20,7 +20,7 @@ import {
 } from '@kenkaiiii/gg-core';
 import { execFile, execFileSync, fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import os from 'node:os';
@@ -58,6 +58,8 @@ import { pickNotch } from './notch.mjs';
 import { DEFAULT_VOICE, FISH_CHOICES } from './fish.mjs';
 import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
 import { checkCloud, cloudSettings } from './managedagents.mjs';
+import { createContainerHost, dockerCli, dockerProblem } from './containerrun.mjs';
+import { createModelProxy } from './modelproxy.mjs';
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
 import { showTrayIcon } from './wintray.mjs';
 import { createActivity } from './activity.mjs';
@@ -298,6 +300,43 @@ async function cloudAgentSave(m) {
   config.cloudAgent = { agent: s.agent, environment: s.environment, vaults: s.vaults, cap: s.cap };
   saveConfig(); menu();
   panelNote(`Saved. The cloud agent “${r.name}” is ready: ask me to send a cloud agent.`);
+}
+// Container agents (containerrun.mjs): a Claude subscription token (`claude setup-token`) in the secret store, read
+// only once one was saved; the model proxy (127.0.0.1, a fresh key each start) and the Docker side made on first use.
+const CONTAINER_SECRET = 'claude-container';
+const containerToken = () => (config.containerKeySaved ? secrets.get(CONTAINER_SECRET).catch(() => null) : Promise.resolve(null));
+let containerReady = null;
+async function containerNow() {
+  if (!config.containerKeySaved) return { error: 'no Claude token is saved for container agents (Settings → Agents → Container agents: run `claude setup-token` in a terminal and paste the token it prints)' };
+  const docker = dockerCli();
+  const down = await dockerProblem(docker); // not `problem`: that's the function that explains errors
+  if (down) return { error: down.replace(/\.$/, '') };
+  containerReady ??= (async () => {
+    const secret = randomBytes(32).toString('hex');
+    const proxy = createModelProxy({ secret, token: containerToken, log: (kind, data) => logLine(kind, data) });
+    const port = await proxy.listen('127.0.0.1');
+    const host = createContainerHost({ docker, proxyPort: port, log: (kind, data) => logLine(kind, data) });
+    host.removeStale().catch(() => {}); // turns left from an earlier run of Jarvis
+    return { host, docker, proxy: { secret } };
+  })().catch((e) => { containerReady = null; throw e; });
+  return containerReady;
+}
+// The panel's Container agents form: a token that looks like one is saved, and it says whether Docker is ready.
+async function containerKeySave(m) {
+  const key = typeof m.key === 'string' ? m.key.trim() : '';
+  if (!/^sk-ant-oat01-[\x21-\x7e]{20,300}$/.test(key)) return panelNote("That doesn't look like a Claude token. Run `claude setup-token` in a terminal and paste the token it prints (it starts with sk-ant-oat01-).", true);
+  try { await secrets.set(CONTAINER_SECRET, key); config.containerKeySaved = true; } catch (e) {
+    const p = problem('key', e, { store: KEY_STORE });
+    return panelNote(p.text, true, p);
+  }
+  saveConfig(); menu();
+  const d = await dockerProblem(dockerCli());
+  panelNote(d ? `Token saved. ${d}` : 'Token saved. Container agents are ready: ask me to send a container agent.', !!d);
+}
+async function containerKeyRemove() {
+  try { await secrets.delete(CONTAINER_SECRET); } catch { return panelNote(`I couldn't remove the token${MAC ? ' from your Keychain' : LINUX ? ' from your keyring' : ''}. Try again in a moment.`, true); }
+  config.containerKeySaved = false; saveConfig(); menu();
+  panelNote('The container agents\' token is removed.');
 }
 async function cloudKeyRemove() {
   try { await secrets.delete(CLOUD_SECRET); } catch { return panelNote(`I couldn't remove the key${MAC ? ' from your Keychain' : LINUX ? ' from your keyring' : ''}. Try again in a moment.`, true); }
@@ -781,6 +820,7 @@ const agents = createAgents({
     reveal: async (p) => reveal(p),
     hands: handsPolicy, // an operator agent acts in protected apps at the level set when it starts
     cloud: cloudNow, // a cloud agent's key and ids (managedagents.mjs)
+    container: containerNow, // a container agent's proxy and Docker side (containerrun.mjs)
   },
 });
 tools.push(...agents.tools);
@@ -2467,6 +2507,7 @@ function panelState() {
     size: sizeNow(), sizes: SIZES,
     voiceMode: voiceModeOf(config), liveProvider: liveProviderOf(config).id, liveProviders: Object.values(LIVE_PROVIDERS).map((p) => ({ id: p.id, label: p.label, key: p.keyFrom, images: p.images })), replies: VOICE_ON() ? 'voice' : 'text', tts: tts().id, fishKey: hasVoiceKey('fish'), geminiKey: hasVoiceKey('gemini'),
     cloudAgent: { ...(config.cloudAgent ?? {}), key: !!config.cloudKeySaved },
+    containerAgent: { key: !!config.containerKeySaved },
     fishModel: config.fishModel, fishModels: FISH_CHOICES, fishFree: tts().id === 'fish' && speech.on && speech.model.endsWith('-free'),
     geminiVoice: geminiVoice(), geminiVoices: GEMINI_VOICES, geminiShared: ttsKeys.gemini === 'shared',
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
@@ -2736,6 +2777,7 @@ async function onMenu(id, via) {
   else if (id === 'fishkey') voiceKeyLogin({ provider: 'fish' });
   else if (id === 'fishkey_remove') removeVoiceKey('fish');
   else if (id === 'cloudkey_remove') cloudKeyRemove();
+  else if (id === 'containerkey_remove') containerKeyRemove();
   else if (id === 'geminikey') voiceKeyLogin({ provider: 'gemini' });
   else if (id === 'geminikey_remove') removeVoiceKey('gemini');
   else if (id.startsWith('tts:')) setTts(id.slice(4));
@@ -3145,6 +3187,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   else if (m.type === 'panel_cloudagent') cloudAgentSave(m).catch((e) => { console.error('cloud agent', e); panelNote(`Couldn't save the cloud agent: ${e.message}`, true); });
+  else if (m.type === 'panel_containerkey') containerKeySave(m).catch((e) => { console.error('container key', e); panelNote(`Couldn't save the token: ${e.message}`, true); });
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
   else if (m.type === 'ui_ready') {
     retired.then((notes) => { if (notes.length) { retired = Promise.resolve([]); say(`${notes.join(' ')} Do it on the Model page in ${PANEL}.`, 'concerned'); } });

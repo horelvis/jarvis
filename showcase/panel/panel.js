@@ -1040,6 +1040,24 @@
         el('div', { className: 'keyform' }, field(`${CLOUD}-vaults`, 'vaults', 'Vault ids, separated by commas', { placeholder: 'vlt_… (optional)', max: 1000 }), field(`${CLOUD}-cap`, 'cap', 'Spend cap per task, in US dollars', { placeholder: 'Cap per task, $ (optional)', max: 12 })),
         el('div', { className: 'keyform' }, btn('Save', save, { k: `save:${CLOUD}` }))) : null);
   }
+  // Container agents (sidecar containerrun.mjs): Claude Code with its own tools in a local Docker container. They need
+  // Docker running and a Claude subscription token from `claude setup-token`, kept in the Keychain (only whether one is
+  // saved comes back here).
+  const CONTAINER = 'container-agent';
+  function containerGroup() {
+    const c = state.containerAgent ?? {}, open = ui.key === CONTAINER;
+    const input = el('input', { type: 'password', id: `key-${CONTAINER}`, autocomplete: 'off', spellcheck: false, placeholder: c.key ? 'Token (saved: paste a new one to replace it)' : 'sk-ant-oat01-…', 'aria-label': 'Claude token for container agents', maxLength: 400 });
+    const save = () => { const v = input.value.trim(); if (!v) return input.focus(); send({ type: 'panel_containerkey', key: v }); input.value = ''; closeKey(); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
+    return group('Container agents', 'Claude Code with its own tools in a Docker container on this Mac that sees only its folder and the public web. Needs Docker (Colima or Docker Desktop) running.', null,
+      el('div', { className: 'setting' },
+        el('span', {}, c.key ? 'Token saved' : 'Not set up',
+          el('small', { className: 'wrap', textContent: c.key ? 'Uses your Claude subscription through this token.' : 'Run `claude setup-token` in a terminal and paste the token it prints.' })),
+        el('span', { className: 'row-btns' },
+          link(open ? 'Cancel' : c.key ? 'Change token' : 'Set up', () => toggleKey(CONTAINER), { k: `addkey:${CONTAINER}`, aria: open ? 'Cancel the container agents setup' : 'Set up container agents' }),
+          c.key && !open ? armed('Remove token', 'Confirm', 'containerkey_remove', 'containerkey_remove', 'Remove the container agents\u2019 token') : null)),
+      open ? el('div', { className: 'keyform', 'data-anim': `key-${CONTAINER}` }, el('span', { className: 'px field' }, input), btn('Save', save, { k: `save:${CONTAINER}` })) : null);
+  }
   function agentsTab() {
     const list = state.agents ?? [];
     if (ui.report && !list.some((a) => a.id === ui.report.id)) ui.report = null;
@@ -1058,10 +1076,11 @@
     return {
       body: [group(null, 'Helpers that work on their own, each in its own folder.', null),
         state.actions ? null : el('div', { className: 'setting' },
-          el('span', {}, 'Agents need Allow file edits & commands', el('small', { className: 'wrap', textContent: 'Without it only a cloud agent can start.' })),
+          el('span', {}, 'Agents need Allow file edits & commands', el('small', { className: 'wrap', textContent: 'Without it only cloud and container agents can start.' })),
           link('Open General', () => show('general'), { k: 'agents-general', aria: 'Open the General page to allow file edits and commands' })),
         el('div', { className: 'group paged' }, box),
-        cloudGroup()],
+        cloudGroup(),
+        containerGroup()],
       foot: foot(btn('New agent', () => act('askagent', true), { k: 'askagent' }), nav),
     };
   }

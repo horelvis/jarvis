@@ -33,7 +33,7 @@ for (const t of ['what is an AI agent?', 'how do I create an agent in LangChain'
 const all = ['take_screenshot', 'read_file', 'write_file', 'run_command', 'web_search', 'web_fetch', 'list_files', 'search_files', 'draw', 'act_in_app', 'open', 'remember_commitment'].map((name) => ({ name }));
 // A cloud agent works in its own session elsewhere: none of this Mac's tools.
 assert.deepEqual(toolsFor('cloud', all), []);
-for (const type of AGENT_TYPES.filter((t) => t !== 'operator' && t !== 'cloud')) {
+for (const type of AGENT_TYPES.filter((t) => t !== 'operator' && t !== 'cloud' && t !== 'container')) { // cloud and container: their own tools, elsewhere
   const names = toolsFor(type, all).map((t) => t.name);
   assert.deepEqual(names.sort(), ['list_files', 'read_file', 'run_command', 'search_files', 'web_fetch', 'web_search', 'write_file']);
   assert.ok(!names.some((n) => SCREEN_TOOLS.includes(n)));
