@@ -46,6 +46,8 @@ function copy(name, from) {
 }
 for (const name of process.argv.slice(2)) copy(name, process.cwd());
 EOF
+# A container agent's image and gate (containerrun.mjs builds it from these on first use).
+mkdir -p dist/box && cp -R box/container dist/box/
 # The recorded beats (beats/make.mjs): the audio and its index, not the script.
 mkdir -p dist/beats && cp beats/index.json beats/*.pcm dist/beats/
 echo '{"type":"module"}' > dist/package.json
