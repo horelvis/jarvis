@@ -1586,6 +1586,7 @@
     }
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
     else if (m.kind === 'cloudlink') showCloudLink(m.image);
+    else if (m.kind === 'cloudsaved') { if (ui.key === CLOUD) closeKey(); } // the cloud agent's form, once its save worked
     else if (m.kind === 'brain') onBrain(m);
     else if (m.kind === 'agent_report') { ui.report = { id: String(m.id), text: String(m.text ?? '') }; render(`agent:report:${m.id}`); }
     else if (m.kind === 'copied' && m.which === 'problem') note(m.ok ? t('Copied the error details. Paste them into your report.') : t("Couldn't copy the error details. Try Save diagnostics."), !m.ok);

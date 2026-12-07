@@ -315,6 +315,7 @@ async function cloudAgentSave(m) {
   config.cloudAgent = { agent: s.agent, environment: s.environment, vaults: s.vaults, cap: s.cap };
   saveConfig(); menu();
   panelNote(`Saved. The cloud agent “${r.name}” is ready: ask me to send a cloud agent.`);
+  if (panelOpen) send({ type: 'panel', msg: { kind: 'cloudsaved' } });
 }
 // The panel's Connect an iPhone: the saved cloud agent as a setup code (cloudlink.mjs) for Jarvis on iOS. The code holds
 // the API key, so it never goes to the page as text: the panel gets a QR picture, and Copy as text (for the iOS
