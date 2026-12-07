@@ -34,11 +34,12 @@
 <footer class="dock">
   <!-- The words as the phone hears them. -->
   <p class="hearing" id="hearing" aria-hidden="true"></p>
+  <!-- One bar, as in a messaging app: write, or call from the same place. -->
   <form class="type" id="type">
-    <input id="typed" type="text" placeholder="Or type it" aria-label="Type a message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send">
+    <input id="typed" type="text" placeholder="Message" aria-label="Type a message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send">
     <button class="quiet" type="submit">Send</button>
+    <button class="mic" id="mic" type="button">Talk</button>
   </form>
-  <button class="mic" id="mic" type="button">Talk</button>
 </footer>
 
 <section class="sheet" id="settings" hidden aria-label="Settings">

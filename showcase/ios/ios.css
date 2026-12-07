@@ -55,26 +55,27 @@ body[data-call="on"]:not([data-history="on"]) .log { visibility: hidden; }
 /* What the phone hears, as you say it. */
 .hearing { margin: 0; min-height: 0; font: 600 17px/1.3 "Doto", "Martian Mono", monospace; color: var(--accent); overflow-wrap: anywhere; }
 .hearing:not(:empty) { min-height: 60px; padding-bottom: 10px; }
-.type { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
+.type { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: 52px; }
 .type input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 16px; -webkit-user-select: text; user-select: text; }
 .type input::placeholder, .sheet input::placeholder { color: var(--ink-3); }
-/* The one button: a handset to call, a handset laid down to hang up. Its words (Talk, End...) stay as its name
+/* The call button, at the end of the message bar: a handset to call, a handset laid down to hang up. Its words (Talk, End...) stay as its name
    for VoiceOver; what shows is the icon, drawn with a mask so it takes the button's colour. */
 .mic {
-  position: relative; display: block; width: 92px; height: 92px; margin: 8px auto 0; padding: 0; border-radius: 50%;
+  position: relative; display: block; flex: none; width: 52px; height: 52px; margin: 0 0 0 10px; padding: 0; border-radius: 50%;
   font-size: 0; line-height: 0; cursor: pointer;
   background: var(--accent); border: 1px solid var(--accent); color: var(--accent-ink);
   transition: background 200ms, border-color 200ms, color 200ms, transform 120ms;
 }
 /* Placed from the button's own centre, so nothing about its text can push it aside. */
 .mic::before {
-  content: ""; position: absolute; top: 50%; left: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; background: currentColor;
+  content: ""; position: absolute; top: 50%; left: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; background: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1l-2.3 2.2z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .mic:active { transform: scale(0.94); }
 body:not([data-state="idle"]) .mic { background: var(--danger); border-color: var(--danger); color: #3a0d06; }
-body:not([data-state="idle"]) .mic::before { width: 58px; height: 58px; margin: -29px 0 0 -29px; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 8.4c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 12.48c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.18 7.46 6.4 12 6.4s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1c-1.44-.47-2.99-.72-4.59-.72z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 8.4c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 12.48c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.18 7.46 6.4 12 6.4s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1c-1.44-.47-2.99-.72-4.59-.72z'/%3E%3C/svg%3E"); }
-body[data-state="listening"] .type, body[data-state="thinking"] .type, body[data-state="speaking"] .type { display: none; }
+body:not([data-state="idle"]) .mic::before { width: 34px; height: 34px; margin: -17px 0 0 -17px; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 8.4c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 12.48c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.18 7.46 6.4 12 6.4s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1c-1.44-.47-2.99-.72-4.59-.72z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 8.4c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 12.48c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.18 7.46 6.4 12 6.4s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1c-1.44-.47-2.99-.72-4.59-.72z'/%3E%3C/svg%3E"); }
+/* While the agent conversation is taking a turn there is nothing to write to; in a call a line can be handed to her. */
+body:not([data-state="idle"]):not([data-call="on"]) .type > :not(.mic) { display: none; }
 
 .sheet { position: fixed; inset: 0; z-index: 2; overflow-y: auto; background: var(--bg); padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(20px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
 .sheet .top { justify-content: space-between; }
