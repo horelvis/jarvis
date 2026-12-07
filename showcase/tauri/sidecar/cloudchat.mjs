@@ -5,9 +5,11 @@
 // cloudChat(opts) → { say(text), answer(id, yes), stop(), close(), session }
 //   opts: settings (what cloudSettings returns), client (an Anthropic SDK client; made from settings.apiKey and
 //     clientOptions when left out), session (an id to carry on in; none: created on the first say), title, on(event),
-//     log, retryMs (the waits between tries, for tests).
+//     system (what the agent should know about this conversation, say that it is spoken: sent as a system.message
+//     with the first message of a session made here), log, retryMs (the waits between tries, for tests).
 //   on: { t: 'session', id } (new: keep it), { t: 'state', state: 'connecting' | 'thinking' | 'idle' },
-//       { t: 'text', text } (each thing the agent says in this turn, as it arrives), { t: 'tool', name },
+//       { t: 'delta', id, text } (a piece of what the agent is saying, while it is written: a preview, best effort),
+//       { t: 'text', id, text } (each thing the agent said in this turn, whole: the one that stands), { t: 'tool', name },
 //       { t: 'ask', id, question } (a tool call that waits for answer(id, yes)), { t: 'ask_cancel', id }
 import { RETRY_MS, TOOL_NAMES, askQuestion, endError, makeClient, sessionParams, sessionState, short, textOf } from './cloudcore.mjs';
 
@@ -19,6 +21,9 @@ export function cloudChat(opts) {
   // read: the session's earlier events are in (a session made here has none; one given is read before the first
   // message goes, so its old turns are never taken for the new one).
   let read = !sid, replaying = false, turn = null;
+  // previews: the stream is asked for event deltas until the API refuses them. system: still to be told (a session
+  // carried on from before was told when it began).
+  let previews = true, system = sid ? null : (opts.system || null);
   const seen = new Set(), history = [], asked = new Set();
   const emit = (m) => { if (!closed) on(m); };
   const setState = (s) => { if (s !== state) { state = s; emit({ t: 'state', state: s }); } };
@@ -41,13 +46,27 @@ export function cloudChat(opts) {
     history.push(e);
     if (e.type === 'user.message') { if (t.echo && textOf(e.content) === t.echo) t.echo = null; }
     else if (e.type === 'user.tool_confirmation') { if (asked.delete(e.tool_use_id) && !replaying) emit({ t: 'ask_cancel', id: e.tool_use_id }); }
-    else if (e.type === 'agent.message') { const text = textOf(e.content); if (text && !t.echo) emit({ t: 'text', text }); } // only what follows this turn's own message
+    else if (e.type === 'agent.message') { const text = textOf(e.content); if (text && !t.echo && !t.interrupted) emit({ t: 'text', id: e.id, text }); } // only what follows this turn's own message, and nothing once it's stopped
     else if (e.type === 'agent.tool_use' || e.type === 'agent.mcp_tool_use') {
       emit({ t: 'tool', name: TOOL_NAMES[e.name] ?? (e.type === 'agent.mcp_tool_use' ? 'run_command' : e.name) });
       if (e.evaluated_permission === 'ask' && !replaying) ask(e);
     } else if (e.type === 'agent.custom_tool_use') {
       send([{ type: 'user.custom_tool_result', custom_tool_use_id: e.id, is_error: true, content: [{ type: 'text', text: "Jarvis can't run custom tools for a cloud agent. Carry on without it." }] }]).catch(() => {});
     }
+  }
+  // A preview of a message being written (event deltas): passed on as it comes, never kept. The agent.message that
+  // follows is the record; a preview can stop short of it, or never be followed at all.
+  function preview(t, e) {
+    const c = e.delta?.content;
+    if (e.type === 'event_delta' && c?.type === 'text' && c.text && !t.echo && !t.interrupted) emit({ t: 'delta', id: e.event_id, text: c.text });
+  }
+  const isPreview = (e) => e.type === 'event_start' || e.type === 'event_delta';
+  async function open() {
+    if (previews) {
+      try { return await client.beta.sessions.events.stream(sid, { event_deltas: ['agent.message'] }); }
+      catch (e) { if (e?.status !== 400) throw e; previews = false; } // an API without them: the whole messages will do
+    }
+    return client.beta.sessions.events.stream(sid);
   }
   // Done for this turn: idle (not waiting on a yes) or terminated.
   const over = (e) => e.type === 'session.status_terminated' || (e.type === 'session.status_idle' && e.stop_reason?.type !== 'requires_action');
@@ -62,12 +81,20 @@ export function cloudChat(opts) {
   // Follow the session for one turn: open the stream first, send the message, read what already happened (lossless),
   // then tail the stream until the turn is over.
   async function follow(t) {
-    let kickoff = () => send([{ type: 'user.message', content: [{ type: 'text', text: t.echo }] }]), tries = 0, attempt = 0;
+    let kickoff = async () => {
+      const message = { type: 'user.message', content: [{ type: 'text', text: t.echo }] };
+      if (system) {
+        const told = system;
+        try { await send([{ type: 'system.message', content: [{ type: 'text', text: told }] }, message]); system = null; return; }
+        catch (e) { if (e?.status !== 400) throw e; system = null; } // a model that takes no system messages: the message goes alone
+      }
+      await send([message]);
+    }, tries = 0, attempt = 0;
     const done = () => !t.echo || t.interrupted; // this turn's message is in, so an end is this turn's
     while (!t.over) {
       try {
         setState('connecting');
-        const stream = t.stream = await client.beta.sessions.events.stream(sid);
+        const stream = t.stream = await open();
         if (t.over) { try { stream.controller?.abort(); } catch {} return; }
         if (!read) { // earlier turns: kept for what they left open (asks), never said or answered again
           for await (const e of client.beta.sessions.events.list(sid)) { if (!seen.has(e.id)) { seen.add(e.id); history.push(e); } }
@@ -87,6 +114,7 @@ export function cloudChat(opts) {
         for await (const e of stream) {
           if (t.over) return;
           attempt = 0;
+          if (isPreview(e)) { preview(t, e); continue; } // no id of its own, and not part of the session's history
           const early = !done();
           if (!seen.has(e.id)) { seen.add(e.id); handle(t, e); }
           if (early && done()) for (const q of sessionState(history).asks) ask(q); // the message is in: what was left open is asked now

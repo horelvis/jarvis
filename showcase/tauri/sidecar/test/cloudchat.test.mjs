@@ -89,7 +89,7 @@ const userMessages = (c) => c.sent.filter((e) => e.type === 'user.message');
   assert.equal(client.streamed, 'sesn_1');
   assert.deepEqual(client.sent, [{ type: 'user.message', content: [{ type: 'text', text: 'Check my email' }] }]);
   assert.equal(c.session, 'sesn_1');
-  assert.deepEqual(got, [
+  assert.deepEqual(got.map((m) => (m.t === 'text' ? { t: m.t, text: m.text } : m)), [
     { t: 'state', state: 'connecting' }, { t: 'session', id: 'sesn_1' }, { t: 'state', state: 'thinking' },
     { t: 'text', text: 'Two emails are urgent.' }, { t: 'text', text: 'The bank wants a reply.' }, { t: 'state', state: 'idle' },
   ], 'each message as it arrives, in order');
@@ -100,7 +100,7 @@ const userMessages = (c) => c.sent.filter((e) => e.type === 'user.message');
   assert.deepEqual(second, { ok: true, text: 'Nothing tomorrow.' }, 'only this turn\'s text');
   assert.equal(client.created.length, 1, 'the same session');
   assert.deepEqual(userMessages(client).map((e) => e.content[0].text), ['Check my email', 'And tomorrow?']);
-  assert.deepEqual(of('text'), [{ t: 'text', text: 'Nothing tomorrow.' }], 'the first turn is not said again');
+  assert.deepEqual(of('text').map((m) => m.text), ['Nothing tomorrow.'], 'the first turn is not said again');
   assert.deepEqual(of('session'), [], 'the session is announced once');
   assert.deepEqual(of('state').map((m) => m.state), ['connecting', 'thinking', 'idle']);
 }
@@ -116,7 +116,7 @@ const userMessages = (c) => c.sent.filter((e) => e.type === 'user.message');
   assert.equal(client.calls[0], 'stream', 'still the stream first');
   assert.ok(client.calls.indexOf('stream') < client.calls.indexOf('send'));
   assert.equal(client.sid, 'sesn_9');
-  assert.deepEqual(of('text'), [{ t: 'text', text: 'New answer' }]);
+  assert.deepEqual(of('text').map((m) => m.text), ['New answer']);
   assert.deepEqual(of('session'), [], 'nothing to save: the session was given');
 }
 
@@ -305,9 +305,98 @@ const userMessages = (c) => c.sent.filter((e) => e.type === 'user.message');
   const b = chat(capped);
   assert.deepEqual(await b.c.say('Big job'), { ok: false, error: 'Reached its spend cap ($5)' });
   assert.deepEqual(capped.sent[1], { type: 'user.custom_tool_result', custom_tool_use_id: 'b0', is_error: true, content: [{ type: 'text', text: "Jarvis can't run custom tools for a cloud agent. Carry on without it." }] });
-  assert.deepEqual(b.of('text'), [{ t: 'text', text: 'Half way' }]);
+  assert.deepEqual(b.of('text').map((m) => m.text), ['Half way']);
   const ended = fakeClient({ onSend: (events, c) => c.push(echoOf(events, c), { id: 'x1', type: 'session.status_terminated' }) });
   assert.deepEqual(await chat(ended).c.say('Hi'), { ok: false, error: 'The cloud session ended' });
+}
+
+// ---------- the reply as it is written: previews (event deltas), then the message itself ----------
+{
+  const start = (id) => ({ type: 'event_start', event: { type: 'agent.message', id } });
+  const delta = (id, text, index = 0) => ({ type: 'event_delta', event_id: id, delta: { type: 'content_delta', index, content: { type: 'text', text } } });
+  const client = fakeClient({ onSend: (events, c) => {
+    if (events.at(-1)?.type !== 'user.message') return;
+    c.push({ id: 'u1', type: 'user.message', content: events.at(-1).content }, { id: 'r1', type: 'session.status_running' },
+      start('m1'), delta('m1', 'Hello. '), delta('m1', 'How are'), delta('m1', ' you?'), msg('m1', 'Hello. How are you?'),
+      // A preview the server cut short (deltas are best effort): the message still arrives whole.
+      start('m2'), delta('m2', 'Second'), msg('m2', 'Second thing.'), idle('i1'));
+  } });
+  const asked = [], stream = client.beta.sessions.events.stream;
+  client.beta.sessions.events.stream = (sid, params) => { asked.push(params); return stream(sid, params); };
+  const { c, got } = chat(client);
+  const r = await c.say('hi');
+  assert.deepEqual(asked[0], { event_deltas: ['agent.message'] }, 'the stream asks for previews of what the agent says');
+  assert.deepEqual(got.filter((m) => m.t === 'delta' || m.t === 'text'), [
+    { t: 'delta', id: 'm1', text: 'Hello. ' }, { t: 'delta', id: 'm1', text: 'How are' }, { t: 'delta', id: 'm1', text: ' you?' },
+    { t: 'text', id: 'm1', text: 'Hello. How are you?' },
+    { t: 'delta', id: 'm2', text: 'Second' }, { t: 'text', id: 'm2', text: 'Second thing.' },
+  ], 'each fragment as it arrives, then the message that stands');
+  assert.equal(r.ok, true);
+  assert.equal(r.text, 'Hello. How are you?\n\nSecond thing.', 'the answer is built from the messages, never from previews');
+  c.close();
+}
+// Previews refused (an older API): the conversation goes on without them.
+{
+  let refused = 0;
+  const client = fakeClient({ onSend: turn('Fine') });
+  const stream = client.beta.sessions.events.stream;
+  client.beta.sessions.events.stream = (sid, params) => { if (params?.event_deltas) { refused++; return Promise.reject(err('event_deltas: unknown parameter', 400)); } return stream(sid, params); };
+  const { c, of } = chat(client);
+  assert.deepEqual(await c.say('hi'), { ok: true, text: 'Fine' });
+  assert.equal(refused, 1, 'asked for once, then left out');
+  assert.deepEqual(of('text').map((m) => m.text), ['Fine']);
+  assert.deepEqual(await c.say('again'), { ok: true, text: 'Fine' });
+  assert.equal(refused, 1);
+  c.close();
+}
+// A stopped turn says nothing more, even if the agent's last words were already on their way.
+{
+  const client = fakeClient({ onSend: (events, c) => {
+    if (events[0].type === 'user.message') c.push(echoOf(events, c), { id: 'r1', type: 'session.status_running' });
+    if (events[0].type === 'user.interrupt') c.push({ type: 'event_delta', event_id: 'm9', delta: { type: 'content_delta', index: 0, content: { type: 'text', text: 'Too late' } } }, msg('m9', 'Too late'), idle('i9'));
+  } });
+  const { c, got } = chat(client);
+  const said = c.say('hi');
+  await until(() => client.sent.length === 1 && got.some((m) => m.t === 'state' && m.state === 'thinking'));
+  await pause();
+  c.stop();
+  assert.deepEqual(await said, { ok: false, error: 'Stopped' });
+  assert.deepEqual(got.filter((m) => m.t === 'delta' || m.t === 'text'), [], 'nothing is passed on after Stop');
+  c.close();
+}
+
+// ---------- a spoken conversation: the agent is told so, once, with the session's first message ----------
+{
+  const VOICE = 'The user is talking to you. Answer briefly.';
+  const client = fakeClient({ onSend: (events, c) => {
+    const said = events.find((e) => e.type === 'user.message');
+    if (said) c.push({ id: `u${c.sent.length}`, type: 'user.message', content: said.content }, msg(`m${c.sent.length}`, 'Sure'), idle(`i${c.sent.length}`));
+  } });
+  const { c } = chat(client, { system: VOICE });
+  assert.equal((await c.say('first')).ok, true);
+  assert.equal((await c.say('second')).ok, true);
+  assert.deepEqual(client.sent.map((e) => e.type), ['system.message', 'user.message', 'user.message'], 'before the first message only');
+  assert.deepEqual(client.sent[0].content, [{ type: 'text', text: VOICE }]);
+  c.close();
+  // A session carried on from before was already told.
+  const old = fakeClient({ history: [{ id: 'u0', type: 'user.message', content: [{ type: 'text', text: 'earlier' }] }, msg('m0', 'ok'), idle('i0')], onSend: turn('Yes') });
+  const again = chat(old, { system: VOICE, session: 'sesn_old' });
+  assert.equal((await again.c.say('more')).ok, true);
+  assert.deepEqual(old.sent.map((e) => e.type), ['user.message']);
+  again.c.close();
+}
+// A model that takes no system messages: the message goes alone, and it isn't tried again.
+{
+  const client = fakeClient({
+    failSend: (events) => (events.some((e) => e.type === 'system.message') ? err('model_does_not_support_mid_conversation_system', 400) : null),
+    onSend: turn('Hi there'),
+  });
+  const { c } = chat(client, { system: 'Spoken.' });
+  assert.deepEqual(await c.say('hi'), { ok: true, text: 'Hi there' });
+  assert.deepEqual(await c.say('hi again'), { ok: true, text: 'Hi there' });
+  assert.deepEqual(client.sent.map((e) => e.type), ['user.message', 'user.message']);
+  assert.equal(client.calls.filter((x) => x === 'send').length, 3, 'one refused try, then each message once');
+  c.close();
 }
 
 console.log('cloud chat tests: passed');
