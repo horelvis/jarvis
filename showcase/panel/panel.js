@@ -1070,6 +1070,7 @@
     ui.cloudLink = image;
     cloudLinkTimer = setTimeout(hideCloudLink, 30000);
     render();
+    document.querySelector('.cloudlink')?.scrollIntoView({ block: 'nearest' }); // all of it in view, without scrolling by hand
   }
   function cloudGroup() {
     const c = state.cloudAgent ?? {}, open = ui.key === CLOUD, ready = !!(c.key && c.agent && c.environment);
@@ -1094,14 +1095,15 @@
           el('small', { className: 'wrap', textContent: ready ? (c.cap ? `Up to $${c.cap} per task.` : 'No spend cap per task.') : 'Needs an Anthropic API key and the agent’s and environment’s ids.' })),
         el('span', { className: 'row-btns' },
           link(open ? 'Cancel' : ready ? 'Change' : 'Set up', () => toggleKey(CLOUD), { k: `addkey:${CLOUD}`, aria: open ? 'Cancel the cloud agent setup' : 'Set up the cloud agent' }),
-          ready && !open ? link(ui.cloudLink ? 'Hide code' : 'Connect an iPhone', () => { if (ui.cloudLink) hideCloudLink(); else send({ type: 'panel_cloudlink' }); },
-            { k: 'cloudlink', aria: ui.cloudLink ? 'Hide the setup code' : 'Show a code for Jarvis on your iPhone to scan' }) : null,
           c.key && !open ? armed('Remove key', 'Confirm', 'cloudkey_remove', 'cloudkey_remove', 'Remove the cloud agent’s API key') : null)),
-      ready && !open && ui.cloudLink ? el('div', { className: 'cloudlink', 'data-anim': 'cloudlink' },
-        el('img', { src: ui.cloudLink, alt: 'A QR code with the cloud agent’s settings', width: 220, height: 220 }),
-        el('span', {},
-          el('small', { className: 'wrap', textContent: 'In Jarvis on your iPhone: Settings, then Scan from your computer. This code holds your API key, so don’t share a picture of it. It hides itself in 30 seconds.' }),
-          link('Copy as text', () => send({ type: 'panel_cloudlink', copy: true }), { k: 'cloudlink-copy', aria: 'Copy the setup code as text' }))) : null,
+      // On a line of its own: the row has no room for a third action beside the agent's name.
+      ready && !open && !ui.cloudLink ? link('Connect an iPhone', () => send({ type: 'panel_cloudlink' }), { k: 'cloudlink', aria: 'Show a code for Jarvis on your iPhone to scan' }) : null,
+      ready && !open && ui.cloudLink ? el('div', { className: 'cloudlink' },
+        el('img', { src: ui.cloudLink, alt: 'A QR code with the cloud agent’s settings', width: 200, height: 200 }),
+        el('small', { textContent: 'In Jarvis on your iPhone: Settings, then Scan from your computer. This code holds your API key, so don’t share a picture of it. It hides itself in 30 seconds.' }),
+        el('span', { className: 'row-btns' },
+          link('Copy as text', () => send({ type: 'panel_cloudlink', copy: true }), { k: 'cloudlink-copy', aria: 'Copy the setup code as text' }),
+          link('Hide code', hideCloudLink, { k: 'cloudlink', aria: 'Hide the setup code' }))) : null,
       open ? el('div', { className: 'addserver', 'data-anim': `key-${CLOUD}` },
         el('div', { className: 'keyform' }, field(`${CLOUD}-key`, 'key', 'Anthropic API key', { type: 'password', placeholder: c.key ? 'API key (saved: type a new one to replace it)' : 'Anthropic API key', max: 300 })),
         el('div', { className: 'keyform' }, field(`${CLOUD}-agent`, 'agent', 'Agent id', { placeholder: 'agent_…', max: 100 }), field(`${CLOUD}-env`, 'environment', 'Environment id', { placeholder: 'env_…', max: 100 })),
