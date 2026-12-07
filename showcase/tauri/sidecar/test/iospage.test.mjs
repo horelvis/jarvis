@@ -277,8 +277,17 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   assert.deepEqual(did('live_mic'), [], 'no microphone before the session is set up');
   server({ type: 'session.updated' });
   await pause();
-  assert.deepEqual(did('live_mic'), [{ rate: 16000, before: '{"type":"input_audio_buffer.append","audio":"', after: '"}' }]);
+  assert.deepEqual(did('live_mic'), [{ rate: 16000, play: 24000, before: '{"type":"input_audio_buffer.append","audio":"', after: '"}' }]);
   assert.equal(state(), 'listening/End');
+  // A call is heard, not read: the words are out of sight unless History is tapped.
+  assert.equal(document.body.dataset.call, 'on');
+  assert.equal(el('history').hidden, false);
+  assert.notEqual(document.body.dataset.history, 'on');
+  el('history').listeners.click();
+  assert.equal(document.body.dataset.history, 'on');
+  assert.equal(el('history').textContent, 'Hide history');
+  el('history').listeners.click();
+  assert.notEqual(document.body.dataset.history, 'on');
   // What you say and what she answers are written as they come, a line each.
   server({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'What time is it?' });
   server({ type: 'response.created', response: { id: 'r1' } });
@@ -310,6 +319,8 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   el('mic').listeners.click();
   assert.equal(state(), 'idle/Talk');
   assert.ok(did('live_close').length >= 1);
+  assert.equal(document.body.dataset.call, '', 'after the call the words are the screen again');
+  assert.equal(el('history').hidden, true);
 
   // A refused key says so, and the button is free again.
   api.voice.length = 0;

@@ -142,7 +142,14 @@ const turnLine = { you: null, jarvis: null };
 const call = liveCall({
   voice, card: GROK_CARD, instructions: CALL, language: store.get('locale') || null,
   on(m) {
-    if (m.t === 'state') { if (m.state === 'idle') turnLine.you = turnLine.jarvis = null; setState(m.state); }
+    if (m.t === 'state') {
+      if (m.state === 'idle') turnLine.you = turnLine.jarvis = null;
+      // In a call the words are out of sight (History shows them); once it ends they are the screen again.
+      document.body.dataset.call = call.on ? 'on' : '';
+      $('history').hidden = !call.on;
+      if (!call.on) showHistory(false);
+      setState(m.state);
+    }
     else if (m.t === 'error') line('error', m.message);
     else if (m.t === 'caption') {
       const p = turnLine[m.who] ??= line(m.who === 'you' ? 'you' : '', '');
@@ -152,6 +159,12 @@ const call = liveCall({
     }
   },
 });
+function showHistory(yes) {
+  document.body.dataset.history = yes ? 'on' : '';
+  $('history').textContent = yes ? 'Hide history' : 'History';
+  if (yes) $('log').scrollTop = $('log').scrollHeight;
+}
+$('history').addEventListener('click', () => showHistory(document.body.dataset.history !== 'on'));
 async function placeCall() {
   allowed ??= await voice('authorize').catch(() => null);
   if (!allowed?.mic) {

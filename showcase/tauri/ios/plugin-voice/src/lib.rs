@@ -130,13 +130,14 @@ async fn live_open<R: Runtime>(app: AppHandle<R>, url: String) -> Result<Value, 
 async fn live_send<R: Runtime>(app: AppHandle<R>, text: String) -> Result<Value, String> {
     app.voice().run("liveSend", json!({ "text": text })).await
 }
-/// The microphone into the socket: PCM16 mono at `rate`, each piece sent as `before` + base64 + `after`.
+/// The microphone into the socket: PCM16 mono at `rate`, each piece sent as `before` + base64 + `after`. `play` is
+/// the rate her voice will come at, so the speaker is ready before her first word.
 #[command]
-async fn live_mic<R: Runtime>(app: AppHandle<R>, rate: f64, before: String, after: String) -> Result<Value, String> {
-    if !(8000.0..=48000.0).contains(&rate) {
+async fn live_mic<R: Runtime>(app: AppHandle<R>, rate: f64, play: Option<f64>, before: String, after: String) -> Result<Value, String> {
+    if !(8000.0..=48000.0).contains(&rate) || play.is_some_and(|p| !(8000.0..=48000.0).contains(&p)) {
         return Err("That isn't a sample rate the microphone can give".into());
     }
-    app.voice().run("liveMic", json!({ "rate": rate, "before": before, "after": after })).await
+    app.voice().run("liveMic", json!({ "rate": rate, "play": play, "before": before, "after": after })).await
 }
 #[command]
 async fn live_play<R: Runtime>(app: AppHandle<R>, pcm: String, rate: f64) -> Result<Value, String> {

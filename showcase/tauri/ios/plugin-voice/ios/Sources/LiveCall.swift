@@ -1,8 +1,8 @@
 // A live voice call's native half: one WebSocket to the provider (opened with the key Rust read from the Keychain,
 // so the page never holds it), the microphone going into it and her voice coming out of the speaker. The page speaks
 // the provider's protocol (the sidecar's realtime.mjs); this only carries text frames both ways, and audio:
-//   mic      → PCM16 mono at the asked rate, in ~100 ms pieces, each wrapped in the page's `before`/`after` text and
-//              sent straight into the socket (not through the page: fifty messages a second would be wasted trips)
+//   mic      → PCM16 mono at the asked rate, in 40 ms pieces, each wrapped in the page's `before`/`after` text and
+//              sent straight into the socket (not through the page: that many messages a second would be wasted trips)
 //   play     ← base64 PCM16 mono from the page, queued on a player; flush drops what hasn't played yet (you cut in)
 // Both run on one engine with voice processing on, so her voice is taken out of what the microphone hears.
 // What it reports (see src/lib.rs): {t:'live', e:'open' | 'message' | 'close' | 'played', ...}.
@@ -110,8 +110,15 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
   }
 
   /// The microphone into the socket, from now until stopAudio or close.
-  func startMic(rate: Double, before: String, after: String) throws {
+  func startMic(rate: Double, play: Double?, before: String, after: String) throws {
     try wire()
+    // The player is connected before the engine starts: connecting it at her first word would stop and restart
+    // the audio, and she'd be heard late.
+    if let play = play, playFormat?.sampleRate != play, !engine.isRunning,
+      let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: play, channels: 1, interleaved: false) {
+      engine.connect(player, to: engine.mainMixerNode, format: format)
+      playFormat = format
+    }
     self.before = before
     self.after = after
     if micOn { return }
@@ -123,7 +130,7 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
     else { throw NSError(domain: "Jarvis", code: 1, userInfo: [NSLocalizedDescriptionKey: "The microphone isn't available"]) }
     // Voice processing can hand over several channels: the first is the cleaned-up voice.
     if from.channelCount > 1 { converter.channelMap = [0] }
-    let piece = Int(rate / 10) * 2  // 100 ms of 16-bit samples
+    let piece = Int(rate / 25) * 2  // 40 ms of 16-bit samples: small pieces, so the provider hears you sooner
     held = Data()
     input.removeTap(onBus: 0)
     input.installTap(onBus: 0, bufferSize: 2048, format: from) { [weak self] buffer, _ in

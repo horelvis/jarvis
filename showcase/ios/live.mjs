@@ -62,10 +62,11 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
   function onLive(e) {
     if (!live) return;
     if (e.type === 'state') {
-      // The session is set up: the microphone goes into the socket from now on, a piece at a time.
+      // The session is set up: the microphone goes into the socket from now on, a piece at a time, and the speaker
+      // is made ready for her voice's rate, so her first word doesn't wait for it.
       if (e.state === 'listening' && !mic) {
         mic = true;
-        voice('live_mic', { rate: card.inRate, before: '{"type":"input_audio_buffer.append","audio":"', after: '"}' })
+        voice('live_mic', { rate: card.inRate, play: card.outRate, before: '{"type":"input_audio_buffer.append","audio":"', after: '"}' })
           .catch((err) => { on({ t: 'error', message: String(err?.message ?? err) }); over(); });
       }
       if (e.state !== 'closed') settle();

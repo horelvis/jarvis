@@ -32,6 +32,7 @@ class LiveSendArgs: Decodable {
 }
 class LiveMicArgs: Decodable {
   let rate: Double
+  let play: Double?  // the rate her voice will come at
   let before: String  // each piece of microphone audio goes into the socket as before + base64 + after
   let after: String
 }
@@ -341,7 +342,7 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
     let args = try invoke.parseArgs(LiveMicArgs.self)
     DispatchQueue.main.async {
       do {
-        try self.call.startMic(rate: args.rate, before: args.before, after: args.after)
+        try self.call.startMic(rate: args.rate, play: args.play, before: args.before, after: args.after)
         invoke.resolve(["ok": true])
       } catch {
         invoke.reject("I can't use the microphone: \(error.localizedDescription)")

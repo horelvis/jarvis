@@ -34,6 +34,9 @@ body[data-state="speaking"] .status { color: var(--ink); }
 
 /* The conversation runs down the page, newest at the bottom; your words are the dim ones. */
 .log { flex: 1; overflow-y: auto; padding: 8px var(--gut) 16px; -webkit-overflow-scrolling: touch; -webkit-user-select: text; user-select: text; }
+/* A call is heard, not read: the words stay out of sight until History asks for them. */
+body[data-call="on"]:not([data-history="on"]) .log { visibility: hidden; }
+.top h1 { margin-right: auto; }
 .log p { margin: 0 0 14px; max-width: 34em; overflow-wrap: anywhere; color: var(--ink-2); }
 .log p:last-child:not(.you):not(.tool):not(.error):not(.hint) { color: var(--ink); }
 .log .you { color: var(--ink-3); }
