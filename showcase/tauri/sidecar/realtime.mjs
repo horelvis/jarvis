@@ -18,7 +18,9 @@
 //   response.done with status cancelled      → toolCancel for that reply's calls instead
 //   error event                              → logged only (the call goes on); a close is what ends a call
 // Not done yet: resuming a dropped call (the protocol's conversation_id, kept 30 minutes); a drop ends the call.
-import { reasonFor, val } from './live.mjs';
+// Nothing from Node here but the default socket (loaded only when used): the phone's page bundles this file
+// and brings its own.
+import { reasonFor, val } from './livecore.mjs';
 
 // The real socket, loaded only when a call is made.
 export const wsConnect = async (url, { headers }) => {
