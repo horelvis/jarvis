@@ -13,6 +13,11 @@ class WatchArgs: Decodable {
 }
 class ListenArgs: Decodable {
   let locale: String?
+  let auto: Bool?  // end by itself when the speaker goes quiet
+  let barge: Bool?  // listen while Jarvis talks: real words stop her (see listen)
+}
+class StopArgs: Decodable {
+  let discard: Bool?
 }
 class SpeakArgs: Decodable {
   let text: String
@@ -30,8 +35,16 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
   private var task: SFSpeechRecognitionTask?
   private var listening = false
   private var heard = ""
+  private var auto = false
+  private var barge = false
+  private var timer: DispatchWorkItem?  // the one wait in force: for a first word, or for the quiet after the last
+  private var cleaned = false  // voice processing (echo cancelling) asked for, once
   private let synth = AVSpeechSynthesizer()
   private var queued = 0  // utterances not yet spoken to the end
+
+  // How long a pause ends what you were saying, and how long to wait for a first word before giving up.
+  private let quietAfterSpeech = 1.4
+  private let quietAtStart = 8.0
 
   @objc public override func load(webview: WKWebView) {
     synth.delegate = self
@@ -42,9 +55,10 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
   }
 
   // One session for both directions: the reply plays on the speaker (not the earpiece), also over Bluetooth.
+  // voiceChat: the system takes Jarvis's own voice out of what the microphone hears.
   private func session() throws {
     let s = AVAudioSession.sharedInstance()
-    try s.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth])
+    try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
     try s.setActive(true, options: .notifyOthersOnDeactivation)
   }
 
@@ -64,15 +78,36 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
     }
   }
 
+  // Wait `seconds`, then run `then`, unless another wait or the end of the recording comes first.
+  private func wait(_ seconds: Double, _ then: @escaping () -> Void) {
+    timer?.cancel()
+    let pending = request
+    let item = DispatchWorkItem { [weak self] in
+      guard let self = self, self.listening, self.request === pending else { return }
+      then()
+    }
+    timer = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+  }
+
+  // listen: start hearing. auto: the recording ends by itself, a moment after you stop talking (or after a while
+  // of nothing at all, with an empty text). barge: Jarvis is thinking or talking and keeps going; once two words
+  // are heard she goes quiet ({t:'barge'}) and they become what you're saying. Asking again without barge while
+  // a barge recording runs starts a clean one (what it half-heard of her own voice is dropped).
   @objc public func listen(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(ListenArgs.self)
     DispatchQueue.main.async {
+      let barge = args.barge ?? false
       if self.listening {
-        invoke.resolve(["ok": true])
-        return
+        if self.barge && !barge {
+          self.drop()
+        } else {
+          invoke.resolve(["ok": true])
+          return
+        }
       }
       // Talking over her stops her.
-      self.quiet()
+      if !barge { self.quiet() }
       let locale = args.locale.map { Locale(identifier: $0) } ?? Locale.current
       guard let recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
         invoke.reject("Speech recognition isn't available right now")
@@ -80,9 +115,13 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
       }
       do {
         try self.session()
+        let input = self.engine.inputNode
+        if !self.cleaned {
+          self.cleaned = true
+          try? input.setVoiceProcessingEnabled(true)
+        }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        let input = self.engine.inputNode
         input.removeTap(onBus: 0)
         input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
           request.append(buffer)
@@ -92,6 +131,8 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
         self.request = request
         self.heard = ""
         self.listening = true
+        self.auto = args.auto ?? false
+        self.barge = barge
         self.task = recognizer.recognitionTask(with: request) { result, error in
           DispatchQueue.main.async {
             // A late callback from an earlier recording must not end this one.
@@ -101,7 +142,7 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
               if result.isFinal {
                 self.finish()
               } else {
-                self.emit(["t": "partial", "text": self.heard])
+                self.partial()
               }
             } else if error != nil {
               // Silence ends as an error ("no speech detected"): what was heard so far (maybe nothing) is the answer.
@@ -109,6 +150,7 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
             }
           }
         }
+        if self.auto && !barge { self.wait(self.quietAtStart) { self.finish() } }
         invoke.resolve(["ok": true])
       } catch {
         self.stopAudio()
@@ -117,49 +159,89 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
     }
   }
 
+  // Words so far. In a barge recording a single word may be her own voice leaking in or a cough: two are you.
+  private func partial() {
+    if barge {
+      guard heard.split(whereSeparator: { $0 == " " }).count >= 2 else { return }
+      barge = false
+      quiet()
+      emit(["t": "barge"])
+    }
+    emit(["t": "partial", "text": heard])
+    if auto { wait(quietAfterSpeech) { self.wrapUp() } }
+  }
+
   private func stopAudio() {
     if engine.isRunning { engine.stop() }
     engine.inputNode.removeTap(onBus: 0)
   }
 
-  // The recording is over: say what was heard, once.
-  private func finish() {
-    guard listening else { return }
+  // End the recording and say nothing about it.
+  private func drop() {
+    timer?.cancel()
+    timer = nil
     listening = false
+    barge = false
     stopAudio()
     task?.cancel()
     task = nil
     request = nil
-    emit(["t": "final", "text": heard])
+    heard = ""
+  }
+
+  // The recording is over: say what was heard, once.
+  private func finish() {
+    guard listening else { return }
+    let text = heard
+    drop()
+    emit(["t": "final", "text": text])
   }
 
   // Done talking: the recognizer gets the end of the audio and answers with the final text (finish()).
+  private func wrapUp() {
+    guard listening else { return }
+    timer?.cancel()
+    stopAudio()
+    request?.endAudio()
+    // If the recognizer never answers, what was heard so far stands.
+    let pending = request
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+      if self.listening && self.request === pending { self.finish() }
+    }
+  }
+
+  // stopListening: done talking (the final text follows), or with discard: forget this recording.
   @objc public func stopListening(_ invoke: Invoke) {
+    let discard = (try? invoke.parseArgs(StopArgs.self))?.discard ?? false
     DispatchQueue.main.async {
-      if self.listening {
-        self.stopAudio()
-        self.request?.endAudio()
-        // If the recognizer never answers, what was heard so far stands.
-        let pending = self.request
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-          if self.listening && self.request === pending { self.finish() }
-        }
-      }
+      if discard { self.drop() } else { self.wrapUp() }
       invoke.resolve(["ok": true])
     }
+  }
+
+  // The best voice this iPhone has for the language: a premium or enhanced one when the user has downloaded it
+  // (Settings, Accessibility, Spoken Content, Voices), else the standard one.
+  private func voice(_ language: String) -> AVSpeechSynthesisVoice? {
+    let wanted = language.replacingOccurrences(of: "_", with: "-").lowercased()
+    let short = String(wanted.prefix(2))
+    let all = AVSpeechSynthesisVoice.speechVoices()
+    let exact = all.filter { $0.language.lowercased() == wanted }
+    let near = exact.isEmpty ? all.filter { $0.language.lowercased().hasPrefix(short) } : exact
+    return near.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: language)
   }
 
   @objc public func speak(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(SpeakArgs.self)
     DispatchQueue.main.async {
       let text = args.text.trimmingCharacters(in: .whitespacesAndNewlines)
-      if text.isEmpty || self.listening {
+      // While you talk she says nothing; a barge recording is her listening for you as she talks.
+      if text.isEmpty || (self.listening && !self.barge) {
         invoke.resolve(["ok": true])
         return
       }
       try? self.session()
       let utterance = AVSpeechUtterance(string: text)
-      utterance.voice = AVSpeechSynthesisVoice(language: args.locale ?? AVSpeechSynthesisVoice.currentLanguageCode())
+      utterance.voice = self.voice(args.locale ?? AVSpeechSynthesisVoice.currentLanguageCode())
       self.queued += 1
       self.synth.speak(utterance)
       invoke.resolve(["ok": true])

@@ -1,11 +1,13 @@
-// Jarvis on iOS: the one screen. Tap Talk, speak, tap Send: the words go to your Claude Managed Agent (cloudchat.mjs,
-// the same logic as the desktop's cloud agents) and each thing it answers is read aloud. Speech and the Keychain are
-// the native voice plugin; requests leave through Rust (native-fetch.mjs), which holds the API key.
-//   idle → listening (Talk) → thinking (Send) → speaking → idle; the button stops whatever is going on.
+// Jarvis on iOS: the one screen, a spoken conversation. Tap Talk once and just speak: when you go quiet your words go
+// to your Claude Managed Agent (cloudchat.mjs, the same logic as the desktop's cloud agents), the answer is read aloud
+// sentence by sentence while it is still being written, and then the phone listens again. Talking over Jarvis stops
+// her. Speech and the Keychain are the native voice plugin; requests leave through Rust (native-fetch.mjs), which
+// holds the API key.
+//   idle → listening (Talk) → thinking (you went quiet) → speaking → listening → …; the button ends it.
 import { checkCloud, cloudSettings, makeClient } from '../tauri/sidecar/cloudcore.mjs';
 import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { readLink } from '../tauri/sidecar/cloudlink.mjs';
-import { speakable } from './logic.mjs';
+import { speakable, speaker } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -20,9 +22,17 @@ const store = {
   set(name, value) { try { value ? localStorage.setItem(`jarvis.${name}`, value) : localStorage.removeItem(`jarvis.${name}`); } catch {} },
 };
 
-const LABEL = { idle: 'Talk', listening: 'Send', thinking: 'Stop', speaking: 'Stop' };
+// What the agent is told when a conversation begins (a system message, see cloudchat.mjs).
+const VOICE = 'The user is talking to you by voice on their iPhone, and your reply is read aloud to them. Answer the way people speak: plain sentences, the answer first, a few sentences at most unless they ask for more. No Markdown, lists, tables, code blocks or web addresses unless they ask for them. Reply in the language they speak.';
+const LABEL = { idle: 'Talk', listening: 'Done', thinking: 'Stop', speaking: 'Stop' };
 const STATUS = { idle: 'Ready', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' };
 let state = 'idle', chat = null, hasKey = false, allowed = null, talking = false, asking = null;
+// live: a spoken conversation is going on (Talk began it), so after each answer the phone listens again.
+// running: the turn in flight. muted: that turn was stopped or talked over, and nothing more of it is shown or said.
+let live = false, running = null, muted = false;
+// Each thing sent, counted: a send that finds a newer one (or a Stop) after waiting leaves the screen to it.
+let sends = 0;
+const feed = speaker(), shown = new Map(); // what to say next of each message, and its line on the screen
 
 function setState(next, status) {
   state = next;
@@ -37,6 +47,7 @@ function line(kind, text) {
   p.textContent = text;
   $('log').append(p);
   $('log').scrollTop = $('log').scrollHeight;
+  return p;
 }
 const locale = () => store.get('locale') || navigator.language || null;
 const settings = () => cloudSettings(Object.fromEntries(FIELDS.map((f) => [f, store.get(f)])), hasKey ? KEY : '');
@@ -44,79 +55,117 @@ const settings = () => cloudSettings(Object.fromEntries(FIELDS.map((f) => [f, st
 // ---------- the agent ----------
 function onChat(m) {
   if (m.t === 'session') store.set('session', m.id);
-  else if (m.t === 'text') say(m.text);
-  else if (m.t === 'tool') line('tool', `Using ${m.name.replace(/_/g, ' ')}`);
+  else if (m.t === 'delta' || m.t === 'text') { if (!muted) answer(m); }
+  else if (m.t === 'tool') { if (!muted) line('tool', `Using ${m.name.replace(/_/g, ' ')}`); }
   else if (m.t === 'ask') { asking = m.id; $('ask-text').textContent = m.question; $('ask').hidden = false; }
   else if (m.t === 'ask_cancel' && asking === m.id) closeAsk();
   else if (m.t === 'state' && m.state === 'connecting' && state === 'thinking') $('status').textContent = 'Connecting';
   else if (m.t === 'state' && m.state === 'thinking' && state === 'thinking') $('status').textContent = STATUS.thinking;
 }
 function closeAsk() { asking = null; $('ask').hidden = true; }
+// What the agent is saying: on the screen as it is written, and aloud a sentence at a time.
+function answer(m) {
+  const ready = m.t === 'delta' ? feed.delta(m.id, m.text) : feed.text(m.id, m.text);
+  let p = shown.get(m.id);
+  if (!p) shown.set(m.id, p = line('', ''));
+  p.textContent = feed.shown(m.id);
+  $('log').scrollTop = $('log').scrollHeight;
+  for (const sentence of ready) say(sentence);
+}
 function say(text) {
-  line('', text);
   const aloud = speakable(text);
   if (!aloud) return;
   talking = true;
-  voice('speak', { text: aloud, locale: locale() }).catch(() => { talking = false; });
+  if (state === 'thinking') setState('speaking');
+  voice('speak', { text: aloud, locale: locale() }).catch(() => { talking = false; settle(); });
+}
+// The answer is over, in the session and aloud: listen again in a conversation, else rest.
+function settle() {
+  if (running || talking || state === 'listening' || state === 'idle') return;
+  if (live) hear(); else setState('idle');
 }
 
 async function send(text) {
   text = String(text ?? '').trim();
-  if (!text || state === 'thinking') return;
+  if (!text) return;
   const s = settings();
-  if (s.error) { openSettings(`Before talking: ${s.error.replace(/ \(Settings[^)]*\)/, '')}.`); return setState('idle'); }
-  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', on: onChat });
+  if (s.error) { live = false; openSettings(`Before talking: ${s.error.replace(/ \(Settings[^)]*\)/, '')}.`); return setState('idle'); }
+  const mine = ++sends;
   line('you', text);
   setState('thinking');
-  const turn = chat, result = await turn.say(text);
-  if (turn !== chat) return; // a new conversation began meanwhile
+  if (running) await running.catch(() => {}); // the turn you talked over: let it finish stopping
+  if (mine !== sends) return; // stopped meanwhile
+  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', system: VOICE, on: onChat });
+  muted = false; feed.reset(); shown.clear();
+  if (live) overhear();
+  const turn = chat, said = running = turn.say(text), result = await said;
+  if (running === said) running = null;
+  if (turn !== chat || mine !== sends) return; // a new conversation began meanwhile, or this turn was talked over or stopped
   closeAsk();
   if (!result.ok && result.error !== 'Stopped' && result.error !== 'Closed') {
+    live = false; // something is wrong: don't go on listening as if it weren't
     line('error', result.error);
     // The session can't go on (gone, ended, over its cap): the next thing said starts another.
     if (/session (is gone|ended|failed)|spend cap/i.test(result.error)) forget();
   }
-  setState(talking ? 'speaking' : 'idle');
+  settle();
+}
+// Everything stops: her voice, the microphone, the turn. Talk begins again.
+function halt() {
+  live = false; muted = true; talking = false; sends++;
+  voice('hush').catch(() => {});
+  voice('stop_listening', { discard: true }).catch(() => {});
+  chat?.stop();
+  $('hearing').textContent = '';
+  setState('idle');
 }
 // Let go of the conversation's connection. A turn under way ends with it, and send() no longer speaks for that
-// turn (it sees another chat), so the button is freed here.
+// turn (it sees another chat), so everything is stopped here.
 function drop() {
+  const busy = state !== 'idle';
   chat?.close();
   chat = null;
   closeAsk();
-  if (state === 'thinking') setState(talking ? 'speaking' : 'idle');
+  if (busy) halt();
 }
 function forget() { drop(); store.set('session', ''); }
 
 // ---------- the voice ----------
-async function onVoice(m) {
+function onVoice(m) {
   if (m.t === 'partial') $('hearing').textContent = m.text;
-  else if (m.t === 'final') {
+  else if (m.t === 'barge') { // you talked over her: she's quiet already, and this turn is over
+    muted = true; talking = false;
+    chat?.stop();
+    setState('listening');
+  } else if (m.t === 'final') {
     $('hearing').textContent = '';
-    if (state !== 'listening') return;
-    if (m.text.trim()) send(m.text); else setState('idle', "I didn't hear anything");
-  } else if (m.t === 'spoken') { talking = false; if (state === 'speaking') setState('idle'); }
-  else if (m.t === 'error') { line('error', m.message); if (state === 'listening') setState('idle'); }
+    const text = m.text.trim();
+    if (state === 'listening') {
+      if (text) send(text);
+      else { const was = live; live = false; setState('idle', was ? 'Tap Talk to go on' : "I didn't hear anything"); }
+    } else if (live && state !== 'idle') overhear(); // the recording under her voice ran out: keep an ear open
+  } else if (m.t === 'spoken') { talking = false; settle(); }
+  else if (m.t === 'error') { line('error', m.message); if (state === 'listening') { live = false; setState('idle'); } }
 }
 
-async function listen() {
+// Your turn to talk: the recording ends by itself when you go quiet.
+async function hear() {
   allowed ??= await voice('authorize').catch(() => null);
   if (!allowed?.mic || !allowed?.speech) {
-    allowed = null;
+    allowed = null; live = false; setState('idle');
     return line('error', 'Jarvis needs the microphone and speech recognition. Turn them on in the iPhone\'s Settings, under Jarvis, or type instead.');
   }
-  try { await voice('listen', { locale: locale() }); setState('listening'); }
-  catch (e) { line('error', String(e?.message ?? e)); setState('idle'); }
+  try { await voice('listen', { locale: locale(), auto: true }); setState('listening'); }
+  catch (e) { live = false; line('error', String(e?.message ?? e)); setState('idle'); }
 }
+// While Jarvis thinks and talks, the phone listens for you talking over her.
+const overhear = () => voice('listen', { locale: locale(), auto: true, barge: true }).catch(() => {});
 
 $('mic').addEventListener('click', () => {
-  if (state === 'idle') listen();
-  else if (state === 'listening') { $('status').textContent = 'Sending'; voice('stop_listening').catch(() => setState('idle')); }
-  else { // thinking or speaking: stop both her voice and the turn
-    voice('hush').catch(() => {});
-    talking = false;
-    if (state === 'thinking') chat?.stop(); else setState('idle');
-  }
+  if (state === 'idle') { live = true; hear(); }
+  // Done talking, without waiting for the pause to be noticed. With nothing said, the conversation ends.
+  else if (state === 'listening') { $('status').textContent = 'Sending'; voice('stop_listening').catch(() => halt()); }
+  else halt();
 });
 $('type').addEventListener('submit', (e) => {
   e.preventDefault();

@@ -19,7 +19,10 @@ overlay's click areas, and in debug builds `JARVIS_TEST_AUDIO=<wav>` stands in f
 iOS (first version) is its own small app, not the desktop shell: `showcase/tauri/ios`. One page (`showcase/ios`)
 where you talk to your Claude Managed Agent, the same one the desktop's cloud agents use: Apple's speech recognition
 hears you, `sidecar/cloudchat.mjs` holds the conversation (one session, a turn per thing said; it and `cloudcore.mjs`
-must stay free of Node built-ins, they are bundled into the page) and Apple's voice reads the reply. Speech and the
+must stay free of Node built-ins, they are bundled into the page) and Apple's voice reads the reply. It is a
+conversation, not a chat: one tap on Talk, then the phone decides when you have finished (a pause), speaks the reply
+sentence by sentence as it streams (`speaker()` in `showcase/ios/logic.mjs`), listens again, and goes quiet when you
+talk over it (the plugin's `listen` with `auto` and `barge`; none of that Swift has tests, try it on a phone). Speech and the
 Keychain are the Swift plugin `ios/plugin-voice`. The page reaches the internet only through `http_fetch`
 (`ios/src-tauri/src/http.rs`): the Anthropic API and nothing else, signed in Rust with the key from the Keychain, which
 the page can save but never read. No sidecar, overlay, hands or Live mode there. Nobody types the settings on the

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { nativeFetch } from '../../../ios/native-fetch.mjs';
-import { speakable } from '../../../ios/logic.mjs';
+import { speakable, speaker } from '../../../ios/logic.mjs';
 
 // The iOS page (showcase/ios): its fetch goes through Rust (http_fetch / http_abort), and replies are read aloud.
 const enc = (s) => [...new TextEncoder().encode(s)];
@@ -107,4 +107,35 @@ assert.equal(speakable('- first\n- second\n\n1. third'), 'first. second. third')
 assert.equal(speakable('```js\nconst a = 1;\n```\nDone.'), 'Done.');
 assert.equal(speakable('See https://example.com/a/b?c=d for more'), 'See example.com for more');
 assert.equal(speakable('   '), '');
+// ---------- reading a reply aloud while it is still being written ----------
+{
+  const sp = speaker();
+  // Nothing until a sentence is whole; then each whole sentence once.
+  assert.deepEqual(sp.delta('m1', 'Sure, I can'), []);
+  assert.deepEqual(sp.delta('m1', ' do that. The first'), ['Sure, I can do that.']);
+  assert.deepEqual(sp.delta('m1', ' step is easy! And'), ['The first step is easy!']);
+  // The message itself arrives: only what wasn't said yet.
+  assert.deepEqual(sp.text('m1', 'Sure, I can do that. The first step is easy! And then we rest.'), ['And then we rest.']);
+  // A very short opener waits for company instead of being a clipped utterance of its own.
+  assert.deepEqual(sp.delta('m2', 'Yes. '), []);
+  assert.deepEqual(sp.delta('m2', 'It is at nine tomorrow. '), ['Yes. It is at nine tomorrow.']);
+  assert.deepEqual(sp.text('m2', 'Yes. It is at nine tomorrow. '), []);
+  // No previews at all (they are best effort): the whole message.
+  assert.deepEqual(sp.text('m3', 'All of it at once.'), ['All of it at once.']);
+  // A preview that doesn't match what finally stands, with nothing said yet: the message wins.
+  assert.deepEqual(sp.delta('m4', 'Hmm'), []);
+  assert.deepEqual(sp.text('m4', 'Different words entirely.'), ['Different words entirely.']);
+  // …and with part already said: nothing is said twice or contradicted aloud.
+  assert.deepEqual(sp.delta('m5', 'The meeting is on Monday. Bring'), ['The meeting is on Monday.']);
+  assert.deepEqual(sp.text('m5', 'Something else.'), []);
+  // A line break ends a sentence too; decimals and abbreviations inside one don't.
+  assert.deepEqual(sp.delta('m6', 'It costs 3.50 dollars in total\nNext'), ['It costs 3.50 dollars in total']);
+  // What is on screen for a message so far.
+  assert.equal(sp.shown('m6'), 'It costs 3.50 dollars in total\nNext');
+  // A new turn forgets the last one.
+  sp.reset();
+  assert.equal(sp.shown('m6'), '');
+  assert.deepEqual(sp.text('m1', 'Fresh.'), ['Fresh.']);
+}
+
 console.log('iosapp tests passed');

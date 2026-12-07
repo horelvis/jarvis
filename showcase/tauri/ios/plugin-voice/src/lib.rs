@@ -5,6 +5,7 @@
 //! One channel (`watch`) carries everything the phone reports:
 //!   {t:'partial', text}  what it's hearing so far      {t:'final', text}  what was said (empty: nothing heard)
 //!   {t:'spoken'}         it finished saying everything  {t:'error', message}
+//!   {t:'barge'}          you talked over the reply (only while listening with `barge`)
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -69,12 +70,12 @@ async fn authorize<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
     app.voice().run("authorize", json!({})).await
 }
 #[command]
-async fn listen<R: Runtime>(app: AppHandle<R>, locale: Option<String>) -> Result<Value, String> {
-    app.voice().run("listen", json!({ "locale": locale })).await
+async fn listen<R: Runtime>(app: AppHandle<R>, locale: Option<String>, auto: Option<bool>, barge: Option<bool>) -> Result<Value, String> {
+    app.voice().run("listen", json!({ "locale": locale, "auto": auto, "barge": barge })).await
 }
 #[command]
-async fn stop_listening<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
-    app.voice().run("stopListening", json!({})).await
+async fn stop_listening<R: Runtime>(app: AppHandle<R>, discard: Option<bool>) -> Result<Value, String> {
+    app.voice().run("stopListening", json!({ "discard": discard })).await
 }
 #[command]
 async fn speak<R: Runtime>(app: AppHandle<R>, text: String, locale: Option<String>) -> Result<Value, String> {

@@ -24,13 +24,18 @@ button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
-.top { display: flex; align-items: baseline; gap: 12px; padding: 14px var(--gut) 10px; }
-.status { margin: 0; flex: 1; color: var(--ink-3); font-size: 12.5px; }
+.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px var(--gut) 10px; }
+/* The state, in the dot-matrix face: lit while it's your turn, plain while she talks, dim while she thinks. */
+.status { margin: 4px var(--gut) 14px; font: 700 34px/1.05 "Doto", "Martian Mono", monospace; letter-spacing: 0.02em; color: var(--ink-3); transition: color 200ms; }
+body[data-state="listening"] .status { color: var(--accent); }
+body[data-state="speaking"] .status { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .status { transition: none; } }
 .quiet { color: var(--ink-2); font-size: 13px; padding: 10px 0 10px 12px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-hi); }
 
 /* The conversation runs down the page, newest at the bottom; your words are the dim ones. */
 .log { flex: 1; overflow-y: auto; padding: 8px var(--gut) 16px; -webkit-overflow-scrolling: touch; -webkit-user-select: text; user-select: text; }
-.log p { margin: 0 0 14px; max-width: 34em; overflow-wrap: anywhere; }
+.log p { margin: 0 0 14px; max-width: 34em; overflow-wrap: anywhere; color: var(--ink-2); }
+.log p:last-child:not(.you):not(.tool):not(.error):not(.hint) { color: var(--ink); }
 .log .you { color: var(--ink-3); }
 .log .you::before { content: "You: "; }
 .log .error { color: var(--danger); }
@@ -44,8 +49,8 @@ button { border: 0; background: none; padding: 0; cursor: pointer; }
 .pill.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 
 .dock { padding: 10px var(--gut) calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
-/* What the phone hears, in the dot-matrix face: the one loud thing on the screen. */
-.hearing { margin: 0; min-height: 0; font: 700 26px/1.15 "Doto", "Martian Mono", monospace; color: var(--accent); overflow-wrap: anywhere; }
+/* What the phone hears, as you say it. */
+.hearing { margin: 0; min-height: 0; font: 600 17px/1.3 "Doto", "Martian Mono", monospace; color: var(--accent); overflow-wrap: anywhere; }
 .hearing:not(:empty) { min-height: 60px; padding-bottom: 10px; }
 .type { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
 .type input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 16px; -webkit-user-select: text; user-select: text; }

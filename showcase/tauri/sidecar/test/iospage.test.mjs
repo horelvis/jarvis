@@ -28,7 +28,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 // ---------- Rust's side: the voice plugin and the Anthropic API ----------
 const enc = (s) => [...new TextEncoder().encode(s)];
-const api = { requests: [], sessions: new Map(), n: 0, onSend: () => {}, secrets: [], scan: '' };
+const api = { requests: [], sessions: new Map(), n: 0, onSend: () => {}, secrets: [], scan: '', voice: [], sent: [], hear: () => {} };
 const reply = (ch, status, body) => {
   ch.onmessage({ t: 'head', status, headers: { 'content-type': 'application/json' } });
   ch.onmessage({ t: 'chunk', bytes: enc(JSON.stringify(body)) });
@@ -37,7 +37,7 @@ const reply = (ch, status, body) => {
 // The agent says something in a session: kept in its history and written to whoever is streaming it.
 api.push = (id, ...events) => {
   const s = api.sessions.get(id);
-  for (const e of events) { s.history.push(e); for (const write of s.streams) write({ t: 'chunk', bytes: enc(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`) }); }
+  for (const e of events) { if (e.id) s.history.push(e); /* previews are never kept */ for (const write of s.streams) write({ t: 'chunk', bytes: enc(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`) }); }
 };
 class Channel { onmessage = () => {}; }
 async function invoke(cmd, a = {}) {
@@ -45,6 +45,8 @@ async function invoke(cmd, a = {}) {
   if (cmd === 'plugin:voice|authorize') return { mic: true, speech: true };
   if (cmd === 'plugin:voice|scan') { if (api.scan instanceof Error) throw api.scan.message; return { text: api.scan }; }
   if (cmd === 'plugin:voice|secret_set') api.secrets.push(a);
+  else if (cmd === 'plugin:voice|watch') api.hear = (m) => a.channel.onmessage(m);
+  else if (cmd.startsWith('plugin:voice|')) api.voice.push([cmd.split('|')[1], a]);
   if (cmd.startsWith('plugin:voice|') || cmd === 'http_abort') return { ok: true };
   assert.equal(cmd, 'http_fetch');
   const u = new URL(a.url), ch = a.channel, id = u.pathname.match(/\/v1\/sessions\/([^/]+)/)?.[1];
@@ -63,7 +65,7 @@ async function invoke(cmd, a = {}) {
       return void s.streams.push((m) => ch.onmessage(m));
     }
     if (a.method === 'GET' && u.pathname.endsWith('/events')) return reply(ch, 200, { data: [...s.history], next_page: null });
-    if (a.method === 'POST' && u.pathname.endsWith('/events')) { reply(ch, 200, { data: [] }); return api.onSend(id, JSON.parse(a.body).events); }
+    if (a.method === 'POST' && u.pathname.endsWith('/events')) { const events = JSON.parse(a.body).events; api.sent.push(...events.map((e) => e.type)); reply(ch, 200, { data: [] }); return api.onSend(id, events); }
     reply(ch, 500, { type: 'error', error: { type: 'api_error', message: `unrouted ${a.method} ${u.pathname}` } });
   });
 }
@@ -71,9 +73,10 @@ globalThis.window = { __TAURI__: { core: { invoke, Channel } } };
 
 let n = 0;
 const answering = (text) => (id, events) => {
-  if (events[0].type !== 'user.message') return;
+  const said = events.find((e) => e.type === 'user.message');
+  if (!said) return;
   api.push(id,
-    { id: `u${++n}`, type: 'user.message', content: events[0].content },
+    { id: `u${++n}`, type: 'user.message', content: said.content },
     { id: `m${++n}`, type: 'agent.message', content: [{ type: 'text', text }] },
     { id: `i${++n}`, type: 'session.status_idle', stop_reason: { type: 'end_turn' } });
 };
@@ -118,6 +121,90 @@ assert.equal(saved.get('jarvis.session'), 'sesn_2', 'the same agent keeps its co
 api.onSend = answering('Still here');
 type('are you there?');
 assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conversation goes on');
+
+// ---------- a spoken conversation, hands-free ----------
+{
+  const start = (id) => ({ type: 'event_start', event: { type: 'agent.message', id } });
+  const delta = (id, text) => ({ type: 'event_delta', event_id: id, delta: { type: 'content_delta', index: 0, content: { type: 'text', text } } });
+  const whole = (id, text) => ({ id, type: 'agent.message', content: [{ type: 'text', text }] });
+  const end = () => ({ id: `i${++n}`, type: 'session.status_idle', stop_reason: { type: 'end_turn' } });
+  const echo = (said) => ({ id: `u${++n}`, type: 'user.message', content: said.content });
+  const spoken = () => api.voice.filter(([c]) => c === 'speak').map(([, a]) => a.text);
+  const listens = () => api.voice.filter(([c]) => c === 'listen').map(([, a]) => ({ auto: a.auto, barge: !!a.barge }));
+  const status = () => el('status').textContent;
+  const soon = (id, ...events) => setTimeout(() => api.push(id, ...events), 40); // the agent takes a moment, as a real one does
+  await until(() => document.body.dataset.state !== 'thinking');
+  el('mic').listeners.click(); // whatever the last scenario left: stopped
+  assert.equal(state(), 'idle/Talk');
+  api.voice.length = 0; api.sent.length = 0;
+
+  // Talk, once. From here on nothing is tapped until the end.
+  api.onSend = (id, events) => {
+    const said = events.find((e) => e.type === 'user.message');
+    if (said) soon(id, echo(said), start('v1'), delta('v1', 'It is nine. '), delta('v1', 'You have a meeting at ten. Shall'),
+      whole('v1', 'It is nine. You have a meeting at ten. Shall I move it?'), end());
+  };
+  el('mic').listeners.click();
+  assert.ok(await until(() => state() === 'listening/Done'));
+  assert.deepEqual(listens(), [{ auto: true, barge: false }], 'the recording ends by itself when you go quiet');
+  api.hear({ t: 'partial', text: 'what time' });
+  assert.equal(el('hearing').textContent, 'what time');
+  api.hear({ t: 'final', text: 'what time is it' });
+  // The answer is said a sentence at a time, the first ones before the message is even whole.
+  assert.ok(await until(() => spoken().length === 2), `got ${JSON.stringify(spoken())}`);
+  // (A very short opening sentence goes with the next one rather than alone.)
+  assert.deepEqual(spoken(), ['It is nine. You have a meeting at ten.', 'Shall I move it?']);
+  assert.ok(lines().includes('jarvis: It is nine. You have a meeting at ten. Shall I move it?'), 'one line for the message, as it stands');
+  assert.deepEqual(listens().at(-1), { auto: true, barge: true }, 'while she answers, the phone listens for you talking over her');
+  assert.equal(state(), 'speaking/Stop');
+  await pause(80); // the turn ends in the session; she is still talking
+  assert.equal(state(), 'speaking/Stop');
+  api.hear({ t: 'spoken' });
+  assert.ok(await until(() => state() === 'listening/Done'), 'then it listens again, by itself');
+  assert.deepEqual(listens().at(-1), { auto: true, barge: false });
+
+  // Talking over her: she stops, the turn is interrupted, and what you say next is a new turn.
+  api.onSend = (id, events) => {
+    const said = events.find((e) => e.type === 'user.message');
+    if (said && /story/.test(said.content[0].text)) soon(id, echo(said), start('v2'), delta('v2', 'Once upon a time there was a robot. And'));
+    else if (said) soon(id, echo(said), whole('v3', 'Tomorrow is free.'), end());
+    else if (events[0].type === 'user.interrupt') soon(id, delta('v2', ' it never stopped talking. '), whole('v2', 'Once upon a time there was a robot. And it never stopped talking.'), end());
+  };
+  api.hear({ t: 'final', text: 'tell me a story' });
+  assert.ok(await until(() => spoken().includes('Once upon a time there was a robot.')));
+  api.hear({ t: 'barge' });
+  assert.equal(state(), 'listening/Done');
+  api.hear({ t: 'partial', text: 'no wait' });
+  api.hear({ t: 'final', text: 'no wait, what about tomorrow' });
+  assert.ok(await until(() => spoken().includes('Tomorrow is free.')), 'the new turn is answered');
+  assert.ok(api.sent.includes('user.interrupt'), 'the turn talked over was interrupted');
+  assert.ok(!spoken().some((t) => /never stopped/.test(t)), 'nothing more of the interrupted answer is said');
+  assert.ok(!lines().some((t) => /never stopped/.test(t)), 'or shown');
+  assert.equal(api.sent.filter((t) => t === 'system.message').length, 0, 'a conversation carried on is not told again that it is spoken');
+
+  // Nobody says anything: the conversation ends by itself.
+  await pause(80);
+  api.hear({ t: 'spoken' });
+  assert.ok(await until(() => state() === 'listening/Done'));
+  api.hear({ t: 'final', text: '' });
+  assert.equal(state(), 'idle/Talk');
+  assert.equal(status(), 'Tap Talk to go on');
+
+  // Stop, in the middle of an answer: everything goes quiet and nothing listens on.
+  api.onSend = (id, events) => { const said = events.find((e) => e.type === 'user.message'); if (said) soon(id, echo(said), start('v4'), delta('v4', 'This is a long answer that goes on. And')); else soon(id, end()); };
+  el('mic').listeners.click();
+  assert.ok(await until(() => state() === 'listening/Done'));
+  api.hear({ t: 'final', text: 'go on then' });
+  assert.ok(await until(() => state() === 'speaking/Stop'));
+  api.voice.length = 0;
+  el('mic').listeners.click();
+  assert.equal(state(), 'idle/Talk');
+  assert.deepEqual(api.voice.map(([c, a]) => (c === 'stop_listening' ? `${c}:${a.discard}` : c)), ['hush', 'stop_listening:true']);
+  api.hear({ t: 'spoken' });
+  await pause(80);
+  assert.equal(state(), 'idle/Talk', 'and it stays quiet');
+  assert.deepEqual(listens(), [], 'no microphone after Stop');
+}
 
 // ---------- settings from the computer: scanning its QR code, or pasting the code ----------
 {
