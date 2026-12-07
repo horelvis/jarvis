@@ -14,7 +14,7 @@ ES="${ESBUILD:-../sidecar/node_modules/.bin/esbuild}"
 rm -rf dist && mkdir -p dist/fonts
 cp "$WEB/index.html" "$WEB/ios.css" dist/
 cp ../../onboarding/fonts/doto.woff2 ../../onboarding/fonts/martian-mono.woff2 dist/fonts/
-"$ES" "$WEB/app.mjs" --bundle --platform=browser --format=iife --target=safari15 --minify --outfile=dist/app.js --log-level=warning
+"$ES" "$WEB/app.mjs" --bundle --platform=browser --format=iife --target=safari15 --minify --external:ws --outfile=dist/app.js --log-level=warning
 
 MODE="${1:-build}"
 [ "$MODE" = web ] && exit 0

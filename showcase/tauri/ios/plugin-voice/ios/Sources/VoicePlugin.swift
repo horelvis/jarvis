@@ -23,6 +23,22 @@ class SpeakArgs: Decodable {
   let text: String
   let locale: String?
 }
+class LiveOpenArgs: Decodable {
+  let url: String
+  let bearer: String
+}
+class LiveSendArgs: Decodable {
+  let text: String
+}
+class LiveMicArgs: Decodable {
+  let rate: Double
+  let before: String  // each piece of microphone audio goes into the socket as before + base64 + after
+  let after: String
+}
+class LivePlayArgs: Decodable {
+  let pcm: String
+  let rate: Double
+}
 class SecretArgs: Decodable {
   let name: String
   let value: String?
@@ -293,6 +309,70 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
   }
   public func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
     said()
+  }
+
+  // ---------- a live voice call (LiveCall.swift): the page speaks the protocol, this carries it ----------
+  private lazy var call = LiveCall { [weak self] data in self?.emit(data) }
+
+  @objc public func liveOpen(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(LiveOpenArgs.self)
+    DispatchQueue.main.async {
+      guard let url = URL(string: args.url) else {
+        invoke.reject("That isn't an address")
+        return
+      }
+      // A call has the microphone and the speaker to itself.
+      self.drop()
+      self.quiet()
+      self.call.open(url: url, bearer: args.bearer)
+      invoke.resolve(["ok": true])
+    }
+  }
+
+  @objc public func liveSend(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(LiveSendArgs.self)
+    DispatchQueue.main.async {
+      self.call.send(args.text)
+      invoke.resolve(["ok": true])
+    }
+  }
+
+  @objc public func liveMic(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(LiveMicArgs.self)
+    DispatchQueue.main.async {
+      do {
+        try self.call.startMic(rate: args.rate, before: args.before, after: args.after)
+        invoke.resolve(["ok": true])
+      } catch {
+        invoke.reject("I can't use the microphone: \(error.localizedDescription)")
+      }
+    }
+  }
+
+  @objc public func livePlay(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(LivePlayArgs.self)
+    DispatchQueue.main.async {
+      do {
+        try self.call.play(pcm: args.pcm, rate: args.rate)
+        invoke.resolve(["ok": true])
+      } catch {
+        invoke.reject("I can't play her voice: \(error.localizedDescription)")
+      }
+    }
+  }
+
+  @objc public func liveFlush(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.call.flush()
+      invoke.resolve(["ok": true])
+    }
+  }
+
+  @objc public func liveClose(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.call.close()
+      invoke.resolve(["ok": true])
+    }
   }
 
   // ---------- the camera: one QR code (the setup code Jarvis on the computer shows) ----------

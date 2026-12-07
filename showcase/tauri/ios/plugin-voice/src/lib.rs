@@ -6,6 +6,10 @@
 //!   {t:'partial', text}  what it's hearing so far      {t:'final', text}  what was said (empty: nothing heard)
 //!   {t:'spoken'}         it finished saying everything  {t:'error', message}
 //!   {t:'barge'}          you talked over the reply (only while listening with `barge`)
+//! and, for a live voice call (ios/Sources/LiveCall.swift: a socket to the voice provider, the microphone into it,
+//! her voice out of the speaker; the page speaks the provider's protocol and never holds its key):
+//!   {t:'live', e:'open'}                  {t:'live', e:'message', data}   a text frame from the provider
+//!   {t:'live', e:'close', code, reason}   {t:'live', e:'played'}          everything queued has been heard
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -17,11 +21,23 @@ use tauri::{command, AppHandle, Manager, Runtime};
 tauri::ios_plugin_binding!(init_plugin_voice);
 
 /// The names the Keychain may hold for the page: nothing else can be written or probed through this plugin.
-pub const SECRETS: &[&str] = &["anthropic"];
+pub const SECRETS: &[&str] = &["anthropic", "xai"];
+/// Where a live voice call may connect, and whose key signs it. Nothing else: the page picks from this list.
+pub const LIVE: &[(&str, &str)] = &[("wss://api.x.ai/v1/realtime", "xai")];
 const ONLY_IOS: &str = "Voice only works on the iPhone";
 
 pub fn secret_name_ok(name: &str) -> bool {
     SECRETS.contains(&name)
+}
+
+/// The secret that signs a live call to `url`, when the page may open it: one of LIVE's addresses exactly, with at
+/// most a plain query (the model). Anything else (another host, port, path, a user, a fragment) is refused.
+pub fn live_secret(url: &str) -> Option<&'static str> {
+    LIVE.iter().find_map(|(base, secret)| {
+        let rest = url.strip_prefix(base)?;
+        let plain = |q: &str| !q.is_empty() && q.len() <= 200 && q.bytes().all(|b| b.is_ascii_alphanumeric() || b"=&-._%".contains(&b));
+        (rest.is_empty() || rest.strip_prefix('?').is_some_and(plain)).then_some(*secret)
+    })
 }
 
 pub struct Voice<R: Runtime> {
@@ -103,9 +119,44 @@ async fn scan<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
     app.voice().run("scan", json!({})).await
 }
 
+/// Opens the call's socket. The key comes from the Keychain here and goes to the native side only.
+#[command]
+async fn live_open<R: Runtime>(app: AppHandle<R>, url: String) -> Result<Value, String> {
+    let secret = live_secret(&url).ok_or("Jarvis doesn't make voice calls to that address")?;
+    let key = app.voice().secret(secret).await?.ok_or("No API key is saved for live voice (scan the setup code again)")?;
+    app.voice().run("liveOpen", json!({ "url": url, "bearer": key })).await
+}
+#[command]
+async fn live_send<R: Runtime>(app: AppHandle<R>, text: String) -> Result<Value, String> {
+    app.voice().run("liveSend", json!({ "text": text })).await
+}
+/// The microphone into the socket: PCM16 mono at `rate`, each piece sent as `before` + base64 + `after`.
+#[command]
+async fn live_mic<R: Runtime>(app: AppHandle<R>, rate: f64, before: String, after: String) -> Result<Value, String> {
+    if !(8000.0..=48000.0).contains(&rate) {
+        return Err("That isn't a sample rate the microphone can give".into());
+    }
+    app.voice().run("liveMic", json!({ "rate": rate, "before": before, "after": after })).await
+}
+#[command]
+async fn live_play<R: Runtime>(app: AppHandle<R>, pcm: String, rate: f64) -> Result<Value, String> {
+    if !(8000.0..=48000.0).contains(&rate) {
+        return Err("That isn't a sample rate the speaker can play".into());
+    }
+    app.voice().run("livePlay", json!({ "pcm": pcm, "rate": rate })).await
+}
+#[command]
+async fn live_flush<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
+    app.voice().run("liveFlush", json!({})).await
+}
+#[command]
+async fn live_close<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
+    app.voice().run("liveClose", json!({})).await
+}
+
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("voice")
-        .invoke_handler(tauri::generate_handler![watch, authorize, listen, stop_listening, speak, hush, secret_set, secret_has, scan])
+        .invoke_handler(tauri::generate_handler![watch, authorize, listen, stop_listening, speak, hush, secret_set, secret_has, scan, live_open, live_send, live_mic, live_play, live_flush, live_close])
         .setup(|app, _api| {
             #[cfg(target_os = "ios")]
             let voice = Voice { handle: _api.register_ios_plugin(init_plugin_voice)? };
@@ -122,8 +173,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn live_calls_only_to_known_addresses() {
+        assert_eq!(live_secret("wss://api.x.ai/v1/realtime"), Some("xai"));
+        assert_eq!(live_secret("wss://api.x.ai/v1/realtime?model=grok-voice-3.0"), Some("xai"));
+        for url in [
+            "",
+            "ws://api.x.ai/v1/realtime",
+            "wss://api.x.ai/v1/realtime/",
+            "wss://api.x.ai/v1/realtimes",
+            "wss://api.x.ai/v1/realtime?",
+            "wss://api.x.ai/v1/realtime#x",
+            "wss://api.x.ai/v1/realtime?model=a b",
+            "wss://api.x.ai/v1/realtime?next=https://evil.example/",
+            "wss://api.x.ai.evil.example/v1/realtime",
+            "wss://user@api.x.ai/v1/realtime",
+            "wss://api.x.ai:444/v1/realtime",
+            "wss://evil.example/?wss://api.x.ai/v1/realtime",
+            "https://api.x.ai/v1/realtime",
+        ] {
+            assert_eq!(live_secret(url), None, "{url:?} must be refused");
+        }
+    }
+
+    #[test]
     fn only_known_secrets() {
         assert!(secret_name_ok("anthropic"));
+        assert!(secret_name_ok("xai"));
         for name in ["", "Anthropic", "anthropic ", "aws", "../anthropic"] {
             assert!(!secret_name_ok(name), "{name:?} must be refused");
         }

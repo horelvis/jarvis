@@ -41,7 +41,7 @@ api.push = (id, ...events) => {
 };
 class Channel { onmessage = () => {}; }
 async function invoke(cmd, a = {}) {
-  if (cmd === 'plugin:voice|secret_has') return true;
+  if (cmd === 'plugin:voice|secret_has') return a.name === 'anthropic'; // no key for live voice until a setup code brings one
   if (cmd === 'plugin:voice|authorize') return { mic: true, speech: true };
   if (cmd === 'plugin:voice|scan') { if (api.scan instanceof Error) throw api.scan.message; return { text: api.scan }; }
   if (cmd === 'plugin:voice|secret_set') api.secrets.push(a);
@@ -242,6 +242,83 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   assert.equal(saved.get('jarvis.agent'), 'agent_7');
   assert.equal(saved.has('jarvis.vaults'), false);
   assert.equal(el('s-code').value, '', 'the pasted code is cleared');
+}
+
+// ---------- live voice: a setup code with the voice key makes Talk a call ----------
+{
+  const KEY = `sk-ant-api03-${'aB3_-'.repeat(19)}AA`, XAI = `xai-${'Zy9'.repeat(20)}`;
+  const did = (name) => api.voice.filter(([c]) => c === name).map(([, a]) => a);
+  const server = (e) => api.hear({ t: 'live', e: 'message', data: JSON.stringify(e) });
+  // Until a code brings the key, Talk is the agent conversation (every case above).
+  el('open-settings').listeners.click();
+  el('s-code').value = linkText({ apiKey: KEY, agent: 'agent_7', environment: 'env_7', vaults: [], cap: null }, { xai: XAI });
+  api.secrets.length = 0;
+  await el('s-paste').listeners.click();
+  assert.deepEqual(api.secrets.map((x) => x.name), ['anthropic', 'xai'], 'both keys go to the Keychain');
+  assert.equal(api.secrets[1].value, XAI);
+  assert.ok(lines().at(-1).endsWith('Talk calls Grok Voice.'), lines().at(-1));
+  assert.ok(![...Object.values(els)].some((e) => String(e.value).includes(XAI) || e.textContent.includes(XAI)), 'the voice key is nowhere on the page');
+
+  // Talk places the call: the socket is asked for by address only (Rust adds the key).
+  api.voice.length = 0;
+  el('mic').listeners.click();
+  assert.ok(await until(() => did('live_open').length === 1), 'the call is placed');
+  assert.deepEqual(did('live_open')[0], { url: 'wss://api.x.ai/v1/realtime?model=grok-voice-3.0' });
+  assert.ok(!JSON.stringify(api.voice).includes(XAI), 'no key in anything the page sends');
+  assert.equal(state(), 'connecting/End');
+  assert.deepEqual(did('listen'), [], 'no speech recognition in a call');
+  // Connected: the session is described, and once the provider agrees the microphone goes in.
+  api.hear({ t: 'live', e: 'open' });
+  await pause();
+  const config = JSON.parse(did('live_send')[0].text);
+  assert.equal(config.type, 'session.update');
+  assert.equal(config.session.turn_detection.type, 'server_vad');
+  assert.match(config.session.instructions, /live voice call/);
+  assert.deepEqual(did('live_mic'), [], 'no microphone before the session is set up');
+  server({ type: 'session.updated' });
+  await pause();
+  assert.deepEqual(did('live_mic'), [{ rate: 16000, before: '{"type":"input_audio_buffer.append","audio":"', after: '"}' }]);
+  assert.equal(state(), 'listening/End');
+  // What you say and what she answers are written as they come, a line each.
+  server({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'What time is it?' });
+  server({ type: 'response.created', response: { id: 'r1' } });
+  server({ type: 'response.output_audio.delta', response_id: 'r1', delta: 'AQID' });
+  server({ type: 'response.output_audio_transcript.delta', response_id: 'r1', delta: 'It is ' });
+  server({ type: 'response.output_audio_transcript.done', response_id: 'r1', transcript: 'It is noon.' });
+  await pause();
+  assert.deepEqual(did('live_play'), [{ pcm: 'AQID', rate: 24000 }]);
+  assert.deepEqual(lines().slice(-2), ['you: What time is it?', 'jarvis: It is noon.']);
+  assert.equal(state(), 'speaking/End');
+  // The reply is all sent, but she's still saying it: speaking until the phone has played it.
+  server({ type: 'response.done', response: { id: 'r1' } });
+  await pause();
+  assert.equal(state(), 'speaking/End');
+  api.hear({ t: 'live', e: 'played' });
+  assert.equal(state(), 'listening/End');
+  // You cut in: what she hasn't said yet is dropped.
+  server({ type: 'response.created', response: { id: 'r2' } });
+  server({ type: 'response.output_audio.delta', response_id: 'r2', delta: 'BAUG' });
+  server({ type: 'input_audio_buffer.speech_started' });
+  await pause();
+  assert.equal(did('live_flush').length, 1);
+  assert.equal(state(), 'listening/End');
+  // Typing in a call hands her the line.
+  type('and in Tokyo?');
+  await pause();
+  assert.ok(did('live_send').some((m) => m.text.includes('and in Tokyo?')), 'the typed line goes into the call');
+  // End hangs up.
+  el('mic').listeners.click();
+  assert.equal(state(), 'idle/Talk');
+  assert.ok(did('live_close').length >= 1);
+
+  // A refused key says so, and the button is free again.
+  api.voice.length = 0;
+  el('mic').listeners.click();
+  assert.ok(await until(() => did('live_open').length === 1));
+  api.hear({ t: 'live', e: 'close', code: 1006, reason: 'Unexpected server response: 401' });
+  await pause();
+  assert.match(lines().at(-1), /^error: Grok Voice refused the key/);
+  assert.equal(state(), 'idle/Talk');
 }
 
 console.log('iospage: ok');

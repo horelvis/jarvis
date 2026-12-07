@@ -1,0 +1,108 @@
+// A live voice call from the phone: speech to speech with a Live voice provider (today Grok Voice, by its card in
+// the sidecar's livecards.mjs), over the same adapter the desktop uses (realtime.mjs). The adapter speaks the
+// provider's protocol here in the page; the native plugin (LiveCall.swift) carries it: the socket, opened with the
+// key from the Keychain, the microphone straight into it, and her voice out of the speaker. The provider decides
+// when you've finished and when you cut in.
+//   on(e): {t:'state', state}   connecting | listening | thinking | speaking | idle (the call is over)
+//          {t:'caption', who, text, done}   who: you | jarvis; text is the whole turn so far
+//          {t:'error', message}   why the call ended, in words for the screen
+import { createRealtimeLive } from '../tauri/sidecar/realtime.mjs';
+
+// The key never reaches the page: this stands in for it, and Rust signs the socket.
+const KEY = 'keychain';
+const WHY = {
+  key: (card) => `${card.label} refused the key. Scan the setup code on your computer again.`,
+  credit: (card) => `Your ${card.label} account is out of credit.`,
+  quota: (card) => `${card.label} is over its limit for now. Try again in a moment.`,
+  network: (card) => `Couldn't reach ${card.label}. Check the connection and try again.`,
+  dropped: () => 'The call dropped. Tap Talk to call again.',
+};
+
+/** A WebSocket-shaped object over the plugin: what the adapter expects from connect(). feed() takes the plugin's
+ *  {t:'live'} messages; ones that come before the adapter has set its handlers wait for them. */
+export function nativeSocket(voice) {
+  const waiting = [];
+  const handlers = {};
+  const deliver = () => {
+    while (waiting.length && handlers[waiting[0][0]]) { const [name, arg] = waiting.shift(); handlers[name](arg); }
+  };
+  const socket = {
+    send(text) { voice('live_send', { text }).catch(() => {}); },
+    close() { voice('live_close').catch(() => {}); },
+    feed(m) {
+      if (m.e === 'open') waiting.push(['onopen']);
+      else if (m.e === 'message') waiting.push(['onmessage', { data: m.data }]);
+      else if (m.e === 'close') waiting.push(['onclose', { code: m.code, reason: m.reason }]);
+      deliver();
+    },
+  };
+  for (const name of ['onopen', 'onmessage', 'onerror', 'onclose']) {
+    Object.defineProperty(socket, name, { get: () => handlers[name], set(f) { handlers[name] = f; deliver(); } });
+  }
+  return socket;
+}
+
+/**
+ * voice(cmd, args): the plugin. card: the provider's card. instructions: what she is told about the call.
+ * language: an optional BCP-47 tag for the transcription of what you say. Returns { start, stop, note, feed, on }:
+ * feed(m) takes the plugin's {t:'live'} messages, note(text) hands her a typed line, `on` is whether a call is up.
+ */
+export function liveCall({ voice, card, instructions, language = null, on }) {
+  let socket = null, live = null, mic = false, playing = false, state = 'idle';
+  const show = (next) => { if (state !== next) { state = next; on({ t: 'state', state: next }); } };
+  // The adapter is listening again as soon as the provider has sent the whole reply; the phone may still be saying it.
+  const settle = () => show(playing && live?.state === 'listening' ? 'speaking' : live?.state === 'closed' || !live ? 'idle' : live.state);
+  function over() {
+    const had = live;
+    live = null; socket = null; mic = false; playing = false;
+    had?.stop();
+    voice('live_close').catch(() => {});
+    show('idle');
+  }
+  function onLive(e) {
+    if (!live) return;
+    if (e.type === 'state') {
+      // The session is set up: the microphone goes into the socket from now on, a piece at a time.
+      if (e.state === 'listening' && !mic) {
+        mic = true;
+        voice('live_mic', { rate: card.inRate, before: '{"type":"input_audio_buffer.append","audio":"', after: '"}' })
+          .catch((err) => { on({ t: 'error', message: String(err?.message ?? err) }); over(); });
+      }
+      if (e.state !== 'closed') settle();
+    } else if (e.type === 'audio') {
+      playing = true;
+      settle();
+      voice('live_play', { pcm: e.pcm, rate: e.rate }).catch(() => {});
+    } else if (e.type === 'interrupted') {
+      playing = false;
+      voice('live_flush').catch(() => {});
+      settle();
+    } else if (e.type === 'caption') on({ t: 'caption', who: e.who === 'user' ? 'you' : 'jarvis', text: e.text, done: e.done });
+    else if (e.type === 'error') {
+      on({ t: 'error', message: (WHY[e.reason] ?? WHY.dropped)(card) });
+      over();
+    }
+  }
+  return {
+    get on() { return !!live; },
+    async start() {
+      if (live) return;
+      show('connecting');
+      const mine = live = createRealtimeLive({
+        emit: onLive, key: KEY, card, systemInstruction: instructions, ...(language ? { languageHint: language } : {}),
+        connect: async (url) => {
+          const s = nativeSocket(voice);
+          socket = s; // before the call is placed: its first messages may come at once
+          await voice('live_open', { url });
+          return s;
+        },
+      });
+      await mine.start();
+    },
+    stop() { if (live) over(); },
+    note(text) { live?.pushNote(text); },
+    feed(m) {
+      if (m.e === 'played') { playing = false; if (live) settle(); } else socket?.feed(m);
+    },
+  };
+}

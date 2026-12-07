@@ -4,9 +4,13 @@
 // her. Speech and the Keychain are the native voice plugin; requests leave through Rust (native-fetch.mjs), which
 // holds the API key.
 //   idle → listening (Talk) → thinking (you went quiet) → speaking → listening → …; the button ends it.
+// With a key for live voice saved (it comes in the setup code), Talk places a live call instead (live.mjs): speech
+// to speech with the voice provider, who decides the turns. The agent conversation stays for what is typed.
 import { checkCloud, cloudSettings, makeClient } from '../tauri/sidecar/cloudcore.mjs';
 import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { readLink } from '../tauri/sidecar/cloudlink.mjs';
+import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
+import { liveCall } from './live.mjs';
 import { speakable, speaker } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
@@ -24,9 +28,11 @@ const store = {
 
 // What the agent is told when a conversation begins (a system message, see cloudchat.mjs).
 const VOICE = 'The user is talking to you by voice on their iPhone, and your reply is read aloud to them. Answer the way people speak: plain sentences, the answer first, a few sentences at most unless they ask for more. No Markdown, lists, tables, code blocks or web addresses unless they ask for them. Reply in the language they speak.';
-const LABEL = { idle: 'Talk', listening: 'Done', thinking: 'Stop', speaking: 'Stop' };
-const STATUS = { idle: 'Ready', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' };
-let state = 'idle', chat = null, hasKey = false, allowed = null, talking = false, asking = null;
+// What she is told at the start of a live call.
+const CALL = 'You are Jarvis, on a live voice call with the user on their iPhone: everything you say is heard out loud, the moment you say it, and they can cut in any time. Talk like on the phone: one to three short sentences, plain words, contractions. No markdown, lists, emoji, links or code: they would be read aloud. Reply in the language they are speaking and keep to it; only switch when they clearly do.';
+const LABEL = { idle: 'Talk', listening: 'Done', thinking: 'Stop', speaking: 'Stop', connecting: 'End' };
+const STATUS = { idle: 'Ready', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', connecting: 'Calling' };
+let state = 'idle', chat = null, hasKey = false, hasVoiceKey = false, allowed = null, talking = false, asking = null;
 // live: a spoken conversation is going on (Talk began it), so after each answer the phone listens again.
 // running: the turn in flight. muted: that turn was stopped or talked over, and nothing more of it is shown or said.
 let live = false, running = null, muted = false;
@@ -37,7 +43,7 @@ const feed = speaker(), shown = new Map(); // what to say next of each message, 
 function setState(next, status) {
   state = next;
   document.body.dataset.state = next;
-  $('mic').textContent = LABEL[next];
+  $('mic').textContent = call.on ? 'End' : LABEL[next];
   $('status').textContent = status ?? STATUS[next];
 }
 function line(kind, text) {
@@ -130,8 +136,34 @@ function drop() {
 }
 function forget() { drop(); store.set('session', ''); }
 
+// ---------- a live call ----------
+// What each of you is saying, a line per turn, rewritten as it grows.
+const turnLine = { you: null, jarvis: null };
+const call = liveCall({
+  voice, card: GROK_CARD, instructions: CALL, language: store.get('locale') || null,
+  on(m) {
+    if (m.t === 'state') { if (m.state === 'idle') turnLine.you = turnLine.jarvis = null; setState(m.state); }
+    else if (m.t === 'error') line('error', m.message);
+    else if (m.t === 'caption') {
+      const p = turnLine[m.who] ??= line(m.who === 'you' ? 'you' : '', '');
+      p.textContent = m.text;
+      $('log').scrollTop = $('log').scrollHeight;
+      if (m.done) turnLine[m.who] = null;
+    }
+  },
+});
+async function placeCall() {
+  allowed ??= await voice('authorize').catch(() => null);
+  if (!allowed?.mic) {
+    allowed = null;
+    return line('error', 'Jarvis needs the microphone. Turn it on in the iPhone\'s Settings, under Jarvis.');
+  }
+  await call.start();
+}
+
 // ---------- the voice ----------
 function onVoice(m) {
+  if (m.t === 'live') return call.feed(m);
   if (m.t === 'partial') $('hearing').textContent = m.text;
   else if (m.t === 'barge') { // you talked over her: she's quiet already, and this turn is over
     muted = true; talking = false;
@@ -167,6 +199,8 @@ async function hear() {
 const overhear = () => voice('listen', { locale: locale(), auto: true, barge: true }).catch(() => {});
 
 $('mic').addEventListener('click', () => {
+  if (call.on) return call.stop();
+  if (state === 'idle' && hasVoiceKey) return void placeCall();
   if (state === 'idle') { live = true; hear(); }
   // Done talking, without waiting for the pause to be noticed. With nothing said, the conversation ends.
   else if (state === 'listening') { $('status').textContent = 'Sending'; voice('stop_listening').catch(() => halt()); }
@@ -177,7 +211,9 @@ $('type').addEventListener('submit', (e) => {
   const text = $('typed').value;
   $('typed').value = '';
   $('typed').blur();
-  if (state === 'idle') send(text);
+  // In a call, what you type is handed to her as a line to answer.
+  if (call.on) { if (text.trim()) { line('you', text.trim()); call.note(text.trim()); } }
+  else if (state === 'idle') send(text);
 });
 $('ask-yes').addEventListener('click', () => { if (asking) chat?.answer(asking, true); closeAsk(); });
 $('ask-no').addEventListener('click', () => { if (asking) chat?.answer(asking, false); closeAsk(); });
@@ -199,13 +235,16 @@ $('s-new').addEventListener('click', () => {
   result('The next thing you say starts a new conversation.', 'good');
 });
 // Save what the form holds (and a new key, when one was typed or read from a setup code), then check it with Anthropic.
-async function apply(next, key = '') {
+async function apply(next, key = '', voiceKey = '') {
   $('s-save').disabled = true;
   try {
+    call.stop();
     const s = cloudSettings(next, key || hasKey ? KEY : '');
     if (s.error) return result(`${s.error.replace(/ \(Settings[^)]*\)/, '')}.`.replace(/^./, (c) => c.toUpperCase()), 'bad');
     result('Checking…');
     if (key) { await voice('secret_set', { name: 'anthropic', value: key }); hasKey = true; $('s-key').value = ''; }
+    // The key for live voice comes only in a setup code: nobody types it here.
+    if (voiceKey) { await voice('secret_set', { name: 'xai', value: voiceKey }); hasVoiceKey = true; }
     // Another agent or environment is another conversation.
     if (next.agent !== store.get('agent') || next.environment !== store.get('environment')) forget();
     else drop();
@@ -213,7 +252,7 @@ async function apply(next, key = '') {
     const check = await checkCloud(s, { client: await makeClient(KEY, clientOptions) });
     result(check.ok ? `Saved. Connected to ${check.name}.` : check.error, check.ok ? 'good' : 'bad');
     // Settings that work are done with: back to the conversation, which says who it's with.
-    if (check.ok) { $('settings').hidden = true; line('tool', `Connected to ${check.name}.`); }
+    if (check.ok) { $('settings').hidden = true; line('tool', `Connected to ${check.name}.${hasVoiceKey ? ` Talk calls ${GROK_CARD.label}.` : ''}`); }
   } catch (err) { result(String(err?.message ?? err), 'bad'); } finally { $('s-save').disabled = false; }
 }
 $('settings-form').addEventListener('submit', (e) => {
@@ -227,7 +266,7 @@ async function useCode(text) {
   if (!link.ok) return result(link.error, 'bad');
   const next = { agent: link.agent, environment: link.environment, vaults: link.vaults, cap: link.cap, locale: $('s-locale').value.trim() };
   for (const f of FIELDS) $(`s-${f}`).value = next[f];
-  await apply(next, link.key);
+  await apply(next, link.key, link.xai);
 }
 $('s-scan').addEventListener('click', async () => {
   try {
@@ -247,5 +286,6 @@ $('s-paste').addEventListener('click', async () => {
   channel.onmessage = onVoice;
   await voice('watch', { channel }).catch((e) => line('error', String(e?.message ?? e)));
   hasKey = await voice('secret_has', { name: 'anthropic' }).catch(() => false);
+  hasVoiceKey = await voice('secret_has', { name: 'xai' }).catch(() => false);
   if (settings().error) openSettings();
 })();
