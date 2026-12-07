@@ -273,6 +273,7 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   const config = JSON.parse(did('live_send')[0].text);
   assert.equal(config.type, 'session.update');
   assert.equal(config.session.turn_detection.type, 'server_vad');
+  assert.deepEqual(config.session.reasoning, { effort: 'none' }, 'she answers at once instead of thinking first');
   assert.match(config.session.instructions, /live voice call/);
   assert.deepEqual(did('live_mic'), [], 'no microphone before the session is set up');
   server({ type: 'session.updated' });

@@ -39,10 +39,12 @@ const parseArgs = (s) => {
 /**
  * card: the provider card (url, defaultModel, defaultVoice, inRate, outRate, label). key, systemInstruction and tools
  * may be values or functions (read on connect). tools come already in the protocol's flat shape (declarationsFor).
- * languageHint: an optional BCP-47 tag for the transcription of what they say. log: optional, for the server's
+ * languageHint: an optional BCP-47 tag for the transcription of what they say. reasoning: 'none' turns off the
+ * model's thinking before it answers (docs.x.ai speech-to-speech: on, 'high', unless said), for a quicker reply; left
+ * out, the provider's own default stands. log: optional, for the server's
  * non-fatal error events.
  */
-export function createRealtimeLive({ emit, key, card, model = card.defaultModel, voice = card.defaultVoice, systemInstruction = '', tools, languageHint, connect = wsConnect, log = () => {} }) {
+export function createRealtimeLive({ emit, key, card, model = card.defaultModel, voice = card.defaultVoice, systemInstruction = '', tools, languageHint, reasoning = null, connect = wsConnect, log = () => {} }) {
   let socket = null, gen = 0, stopped = true, configured = false;
   let turn = 0, heard = '', said = '', saidDone = false;
   let resp = null, audioOut = false, audioEnded = false, spoke = false;
@@ -80,6 +82,7 @@ export function createRealtimeLive({ emit, key, card, model = card.defaultModel,
       session: {
         instructions: val(systemInstruction) ?? '',
         voice,
+        ...(reasoning ? { reasoning: { effort: reasoning } } : {}),
         turn_detection: { type: 'server_vad' },
         audio: {
           input: { format: { type: 'audio/pcm', rate: card.inRate }, transcription },

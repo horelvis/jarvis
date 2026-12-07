@@ -90,7 +90,8 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
       if (live) return;
       show('connecting');
       const mine = live = createRealtimeLive({
-        emit: onLive, key: KEY, card, systemInstruction: instructions, ...(language ? { languageHint: language } : {}),
+        emit: onLive, key: KEY, card, systemInstruction: instructions,
+        reasoning: 'none', // a phone call is small talk and quick questions: answering at once matters more than thinking first ...(language ? { languageHint: language } : {}),
         connect: async (url) => {
           const s = nativeSocket(voice);
           socket = s; // before the call is placed: its first messages may come at once
