@@ -61,6 +61,8 @@ curl installers`. Types: ✨ feat · 🐛 fix · 🔧 chore · ♻️ refactor �
   `TAURI_SIGNING_PRIVATE_KEY` secret. Keep `plugins.updater.pubkey` in `tauri.conf.json` matching it.
   When GitHub's release links fail, the updater falls back to the copy on the `updates` branch, which
   `.github/workflows/update-feed.yml` writes whenever a release is published; downloads go through the API.
+  Release builds sign update bundles (`createUpdaterArtifacts`), so `./build.sh` (release) needs
+  `TAURI_SIGNING_PRIVATE_KEY` (the key or its path) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` set; `./build.sh dev` doesn't.
 
 - The webviews run under a Content-Security-Policy (`app.security.csp` in `tauri.conf.json`): scripts only from the
   app's own files (no inline `<script>`, no `eval`), images from the app or `data:` URLs. Pages reach the sidecar only

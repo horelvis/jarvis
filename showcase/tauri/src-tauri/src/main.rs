@@ -1856,10 +1856,9 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
     to_sidecar(app, &json!({ "type": "login_item_status", "supported": supported, "on": on, "approval": approval }));
 }
 
-/// Update checks are off: upstream releases must never replace this build, and there is no signing key or feed.
-/// To turn them on, set this to true, register tauri_plugin_updater in main() and add plugins.updater
-/// (pubkey, endpoints) to tauri.conf.json.
-const UPDATES_ENABLED: bool = false;
+/// Update checks read this fork's feed only (plugins.updater in tauri.conf.json: horelvis/jarvis's newest release,
+/// then the `updates` branch), signed with this fork's key, so upstream releases never replace this build.
+const UPDATES_ENABLED: bool = true;
 
 /// Checks the signed update feed (latest.json on the newest GitHub release). With `install`, downloads,
 /// verifies the signature, swaps the app in place and restarts. Progress goes to the sidecar as update_status.
@@ -2090,7 +2089,7 @@ fn main() {
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || second_launch(&app2, &args));
         }))
-        // The updater plugin isn't registered: updates are off (UPDATES_ENABLED) and there is no signing key or feed.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(Sidecar(Mutex::new(None)))
         .manage(Roster(Mutex::new(vec!["sidekick".into()])))
