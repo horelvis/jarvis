@@ -77,7 +77,15 @@ async function send(text) {
   }
   setState(talking ? 'speaking' : 'idle');
 }
-function forget() { chat?.close(); chat = null; store.set('session', ''); closeAsk(); }
+// Let go of the conversation's connection. A turn under way ends with it, and send() no longer speaks for that
+// turn (it sees another chat), so the button is freed here.
+function drop() {
+  chat?.close();
+  chat = null;
+  closeAsk();
+  if (state === 'thinking') setState(talking ? 'speaking' : 'idle');
+}
+function forget() { drop(); store.set('session', ''); }
 
 // ---------- the voice ----------
 async function onVoice(m) {
@@ -147,7 +155,7 @@ $('settings-form').addEventListener('submit', async (e) => {
     if (typed) { await voice('secret_set', { name: 'anthropic', value: typed }); hasKey = true; $('s-key').value = ''; }
     // Another agent or environment is another conversation.
     if (next.agent !== store.get('agent') || next.environment !== store.get('environment')) forget();
-    else { chat?.close(); chat = null; }
+    else drop();
     for (const f of FIELDS) store.set(f, next[f]);
     const check = await checkCloud(s, { client: await makeClient(KEY, clientOptions) });
     result(check.ok ? `Saved. Connected to ${check.name}.` : check.error, check.ok ? 'good' : 'bad');

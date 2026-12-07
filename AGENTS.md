@@ -39,7 +39,8 @@ cd ios && ./build.sh dev                # iOS: the page, then run on a simulator
 iOS builds need a Mac with Xcode and an iOS simulator runtime, `brew install xcodegen cocoapods` and
 `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`. `ios/build.sh init` writes the Xcode project
 (`src-tauri/gen/apple`, not committed); a real iPhone needs `APPLE_DEVELOPMENT_TEAM`. The page's own logic is tested
-with the sidecar's suite (`test/iosapp.test.mjs`, `test/cloudchat.test.mjs`).
+with the sidecar's suite (`test/iosapp.test.mjs`, `test/cloudchat.test.mjs`, and `test/iospage.test.mjs`, which runs
+the whole page against a fake Tauri and a fake API).
 
 There is no linter configured yet.
 
