@@ -307,6 +307,9 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   assert.match(panel, /send\(\{ type: 'panel_cloudagent', key: f\.key\.trim\(\), agent: f\.agent\.trim\(\), environment: f\.environment\.trim\(\), vaults: f\.vaults\.trim\(\), cap: f\.cap\.trim\(\) \}\)/);
   assert.match(panel, /type: 'password'/);
   assert.match(panel, /cloudGroup\(\)/);
+  // Its ids are copied one at a time from the Console, and the panel closes each time it loses focus: the form and
+  // what's typed in it must still be there when the panel comes back.
+  assert.match(panel, /__panelShut = \(\) => \{\n(?:\s*\/\/.*\n)*\s*disarm\(\); if \(ui\.key !== CLOUD\) ui\.key = null;/, 'closing the panel keeps the cloud agent form open');
   assert.match(rust, /"panel_cloudagent"/);
 }
 

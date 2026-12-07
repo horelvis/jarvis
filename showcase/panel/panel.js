@@ -1558,7 +1558,9 @@
     render(null, true);
   };
   window.__panelShut = () => {
-    disarm(); ui.key = null; unarmQuit();
+    // A form left open closes with the panel, except the cloud agent's: its ids are copied from the Claude Console
+    // one at a time, and each trip to the browser closes the panel. It stays as typed until saved or cancelled.
+    disarm(); if (ui.key !== CLOUD) ui.key = null; unarmQuit();
     clearTimeout(cloudLinkTimer); ui.cloudLink = null; // a closed panel doesn't keep the setup code
     body.classList.remove('opening');
     if (REDUCED.matches) { body.classList.add('shut'); return; }
