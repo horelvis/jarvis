@@ -18,6 +18,7 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
   private let engine = AVAudioEngine()
   private let player = AVAudioPlayerNode()
   private var wired = false  // the player is attached and voice processing asked for
+  private var active = false  // the audio session is set up for this call
   private var playFormat: AVAudioFormat?
   private var queued = 0  // buffers scheduled and not yet played
   private var epoch = 0  // a flush starts another: buffers of an earlier one don't count
@@ -98,29 +99,24 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
   }
 
   // ---------- audio ----------
-  // The order is xAI's own iOS example's (xai-cookbook, voice-agent-mobile): the player attached and connected
-  // first, then voice processing, then the tap. `rate` is the rate her voice comes at.
-  private func wire(rate: Double?) throws {
+  // Once per call: setting the session up again while she talks silences her for a moment, and done for every
+  // piece of her voice it left only the end of each sentence to be heard.
+  private func wire() throws {
+    if active { return }
     let s = AVAudioSession.sharedInstance()
-    try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
+    try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
     try s.setActive(true, options: .notifyOthersOnDeactivation)
-    if wired { return }
-    engine.attach(player)
-    if let rate = rate, let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false) {
-      engine.connect(player, to: engine.mainMixerNode, format: format)
-      playFormat = format
+    active = true
+    if !wired {
+      try engine.inputNode.setVoiceProcessingEnabled(true)
+      engine.attach(player)
+      wired = true
     }
-    try engine.inputNode.setVoiceProcessingEnabled(true)
-    engine.inputNode.isVoiceProcessingAGCEnabled = true
-    engine.inputNode.isVoiceProcessingBypassed = false
-    wired = true
   }
 
   /// The microphone into the socket, from now until stopAudio or close.
   func startMic(rate: Double, play: Double?, before: String, after: String) throws {
-    // The player is connected here, before the engine starts: connecting it at her first word would stop and
-    // restart the audio, and she'd be heard late.
-    try wire(rate: play)
+    try wire()
     self.before = before
     self.after = after
     if micOn { return }
@@ -159,8 +155,16 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
       }
     }
     try startEngine()
-    if playFormat != nil { player.play() }  // ready for her first word
     micOn = true
+    // Her voice's player is connected now, with the engine already running and paused for it, as her first word
+    // used to do (and be late for it). Connected before the engine's first start, the microphone comes out silent.
+    if let play = play, playFormat?.sampleRate != play,
+      let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: play, channels: 1, interleaved: false) {
+      engine.pause()
+      engine.connect(player, to: engine.mainMixerNode, format: format)
+      playFormat = format
+      try engine.start()
+    }
   }
 
   private func startEngine() throws {
@@ -172,7 +176,7 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
   /// A piece of her voice: base64 PCM16 mono at `rate`.
   func play(pcm: String, rate: Double) throws {
     guard let data = Data(base64Encoded: pcm), data.count >= 2 else { return }
-    try wire(rate: rate)
+    try wire()
     if playFormat?.sampleRate != rate {
       guard let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false) else { return }
       let running = engine.isRunning
@@ -216,6 +220,9 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
       micOn = false
     }
     if engine.isRunning { engine.stop() }
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    if active {
+      active = false
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
   }
 }

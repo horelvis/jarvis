@@ -41,10 +41,11 @@ const parseArgs = (s) => {
  * may be values or functions (read on connect). tools come already in the protocol's flat shape (declarationsFor).
  * languageHint: an optional BCP-47 tag for the transcription of what they say. reasoning: 'none' turns off the
  * model's thinking before it answers (docs.x.ai speech-to-speech: on, 'high', unless said), for a quicker reply; left
- * out, the provider's own default stands. log: optional, for the server's
+ * out, the provider's own default stands. silenceMs: how long a pause ends their turn (the OpenAI Realtime field
+ * silence_duration_ms; xAI's reference doesn't list it, so it may be ignored); left out, the provider decides. log: optional, for the server's
  * non-fatal error events.
  */
-export function createRealtimeLive({ emit, key, card, model = card.defaultModel, voice = card.defaultVoice, systemInstruction = '', tools, languageHint, reasoning = null, connect = wsConnect, log = () => {} }) {
+export function createRealtimeLive({ emit, key, card, model = card.defaultModel, voice = card.defaultVoice, systemInstruction = '', tools, languageHint, reasoning = null, silenceMs = null, connect = wsConnect, log = () => {} }) {
   let socket = null, gen = 0, stopped = true, configured = false;
   let turn = 0, heard = '', said = '', saidDone = false;
   let resp = null, audioOut = false, audioEnded = false, spoke = false;
@@ -83,7 +84,7 @@ export function createRealtimeLive({ emit, key, card, model = card.defaultModel,
         instructions: val(systemInstruction) ?? '',
         voice,
         ...(reasoning ? { reasoning: { effort: reasoning } } : {}),
-        turn_detection: { type: 'server_vad' },
+        turn_detection: { type: 'server_vad', ...(silenceMs ? { silence_duration_ms: silenceMs } : {}) },
         audio: {
           input: { format: { type: 'audio/pcm', rate: card.inRate }, transcription },
           output: { format: { type: 'audio/pcm', rate: card.outRate } },

@@ -46,7 +46,7 @@ async function invoke(cmd, a = {}) {
   if (cmd === 'plugin:voice|scan') { if (api.scan instanceof Error) throw api.scan.message; return { text: api.scan }; }
   if (cmd === 'plugin:voice|secret_set') api.secrets.push(a);
   else if (cmd === 'plugin:voice|watch') api.hear = (m) => a.channel.onmessage(m);
-  else if (cmd.startsWith('plugin:voice|')) api.voice.push([cmd.split('|')[1], a]);
+  else if (cmd.startsWith('plugin:voice|')) { api.voice.push([cmd.split('|')[1], a]); if (cmd.endsWith('|live_play') && api.hold) await api.hold(); }
   if (cmd.startsWith('plugin:voice|') || cmd === 'http_abort') return { ok: true };
   assert.equal(cmd, 'http_fetch');
   const u = new URL(a.url), ch = a.channel, id = u.pathname.match(/\/v1\/sessions\/([^/]+)/)?.[1];
@@ -273,6 +273,7 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   const config = JSON.parse(did('live_send')[0].text);
   assert.equal(config.type, 'session.update');
   assert.equal(config.session.turn_detection.type, 'server_vad');
+  assert.equal(config.session.turn_detection.silence_duration_ms, 900, 'a pause mid-sentence is not the end of a turn');
   assert.deepEqual(config.session.reasoning, { effort: 'none' }, 'she answers at once instead of thinking first');
   assert.match(config.session.instructions, /live voice call/);
   assert.deepEqual(did('live_mic'), [], 'no microphone before the session is set up');
@@ -297,6 +298,18 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   server({ type: 'response.output_audio_transcript.done', response_id: 'r1', transcript: 'It is noon.' });
   await pause();
   assert.deepEqual(did('live_play'), [{ pcm: 'AQID', rate: 24000 }]);
+  // Her voice comes in pieces, each its own call into the phone: the next goes only when the one before has landed,
+  // or they could land in any order and she'd be heard stepping on herself.
+  {
+    let release;
+    api.hold = () => new Promise((done) => { release = done; api.hold = null; });
+    for (const delta of ['AAAA', 'BBBB', 'CCCC']) server({ type: 'response.output_audio.delta', response_id: 'r1', delta });
+    await pause();
+    assert.deepEqual(did('live_play').map((p) => p.pcm), ['AQID', 'AAAA'], 'the second piece waits for the first');
+    release();
+    await pause();
+    assert.deepEqual(did('live_play').map((p) => p.pcm), ['AQID', 'AAAA', 'BBBB', 'CCCC']);
+  }
   assert.deepEqual(lines().slice(-2), ['you: What time is it?', 'jarvis: It is noon.']);
   assert.equal(state(), 'speaking/End');
   // The reply is all sent, but she's still saying it: speaking until the phone has played it.

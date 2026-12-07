@@ -6,6 +6,7 @@
 //   on(e): {t:'state', state}   connecting | listening | thinking | speaking | idle (the call is over)
 //          {t:'caption', who, text, done}   who: you | jarvis; text is the whole turn so far
 //          {t:'error', message}   why the call ended, in words for the screen
+//          {t:'note', text}       something the provider complained about without ending the call
 import { createRealtimeLive } from '../tauri/sidecar/realtime.mjs';
 
 // The key never reaches the page: this stands in for it, and Rust signs the socket.
@@ -49,11 +50,13 @@ export function nativeSocket(voice) {
  */
 export function liveCall({ voice, card, instructions, language = null, on }) {
   let socket = null, live = null, mic = false, playing = false, state = 'idle';
+  let queue = Promise.resolve(), cuts = 0; // her voice's pieces, in order; a cut-in or the end of the call drops the rest
   const show = (next) => { if (state !== next) { state = next; on({ t: 'state', state: next }); } };
   // The adapter is listening again as soon as the provider has sent the whole reply; the phone may still be saying it.
   const settle = () => show(playing && live?.state === 'listening' ? 'speaking' : live?.state === 'closed' || !live ? 'idle' : live.state);
   function over() {
     const had = live;
+    cuts++;
     live = null; socket = null; mic = false; playing = false;
     had?.stop();
     voice('live_close').catch(() => {});
@@ -73,10 +76,14 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
     } else if (e.type === 'audio') {
       playing = true;
       settle();
-      voice('live_play', { pcm: e.pcm, rate: e.rate }).catch(() => {});
+      // One after another: each piece is its own call into the phone, and calls sent together may land in any
+      // order, which is heard as her voice stepping on itself. Pieces from before a cut-in are never sent.
+      const mine = cuts;
+      queue = queue.then(() => (mine === cuts ? voice('live_play', { pcm: e.pcm, rate: e.rate }) : null)).catch(() => {});
     } else if (e.type === 'interrupted') {
       playing = false;
-      voice('live_flush').catch(() => {});
+      cuts++;
+      queue = queue.then(() => voice('live_flush')).catch(() => {}); // after the piece on its way, so it's dropped too
       settle();
     } else if (e.type === 'caption') on({ t: 'caption', who: e.who === 'user' ? 'you' : 'jarvis', text: e.text, done: e.done });
     else if (e.type === 'error') {
@@ -91,6 +98,8 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
       show('connecting');
       const mine = live = createRealtimeLive({
         emit: onLive, key: KEY, card, systemInstruction: instructions,
+        log: (text) => on({ t: 'note', text }), // what the provider complains about, for History
+        silenceMs: 900, // a breath or a thought mid-sentence isn't the end of your turn
         reasoning: 'none', // a phone call is small talk and quick questions: answering at once matters more than thinking first ...(language ? { languageHint: language } : {}),
         connect: async (url) => {
           const s = nativeSocket(voice);

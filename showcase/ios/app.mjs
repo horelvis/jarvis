@@ -151,6 +151,7 @@ const call = liveCall({
       setState(m.state);
     }
     else if (m.t === 'error') line('error', m.message);
+    else if (m.t === 'note') line('tool', m.text);
     else if (m.t === 'caption') {
       const p = turnLine[m.who] ??= line(m.who === 'you' ? 'you' : '', '');
       p.textContent = m.text;
