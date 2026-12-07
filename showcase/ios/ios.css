@@ -1,0 +1,73 @@
+/* Jarvis on iOS: one screen. Jarvis's own colours and faces (showcase/onboarding), sized for a thumb. */
+@font-face { font-family: "Doto"; src: url("fonts/doto.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
+@font-face { font-family: "Martian Mono"; src: url("fonts/martian-mono.woff2") format("woff2"); font-weight: 100 800; font-stretch: 75% 112.5%; font-display: block; }
+
+:root {
+  --bg: #15181c; --ink: #f6f8f9; --ink-2: rgba(246, 248, 249, 0.84); --ink-3: rgba(246, 248, 249, 0.64);
+  --accent: #78ffe2; --accent-ink: #032722; --danger: #ffb4a8;
+  --panel: rgba(255, 255, 255, 0.06); --line: rgba(255, 255, 255, 0.12); --line-hi: rgba(255, 255, 255, 0.22);
+  --gut: 20px; --pill: 999px;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
+  font: 400 15px/1.5 "Martian Mono", ui-monospace, monospace; font-stretch: 87.5%;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  -webkit-user-select: none; user-select: none; overscroll-behavior: none;
+}
+h1, h2 { margin: 0; font: 700 28px/1 "Doto", "Martian Mono", monospace; letter-spacing: 0.02em; }
+h2 { font-size: 24px; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+.top { display: flex; align-items: baseline; gap: 12px; padding: 14px var(--gut) 10px; }
+.status { margin: 0; flex: 1; color: var(--ink-3); font-size: 12.5px; }
+.quiet { color: var(--ink-2); font-size: 13px; padding: 10px 0 10px 12px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-hi); }
+
+/* The conversation runs down the page, newest at the bottom; your words are the dim ones. */
+.log { flex: 1; overflow-y: auto; padding: 8px var(--gut) 16px; -webkit-overflow-scrolling: touch; -webkit-user-select: text; user-select: text; }
+.log p { margin: 0 0 14px; max-width: 34em; overflow-wrap: anywhere; }
+.log .you { color: var(--ink-3); }
+.log .you::before { content: "You: "; }
+.log .error { color: var(--danger); }
+.log .tool { color: var(--ink-3); font-size: 12.5px; margin-bottom: 6px; }
+.hint { color: var(--ink-3); }
+
+.ask { margin: 0 var(--gut) 12px; padding: 14px 16px; border: 1px solid var(--line-hi); border-radius: 18px; background: var(--panel); }
+.ask p { margin: 0 0 12px; overflow-wrap: anywhere; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.pill { min-height: 44px; padding: 0 18px; border: 1px solid var(--line-hi); border-radius: var(--pill); }
+.pill.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+
+.dock { padding: 10px var(--gut) calc(14px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+/* What the phone hears, in the dot-matrix face: the one loud thing on the screen. */
+.hearing { margin: 0; min-height: 0; font: 700 26px/1.15 "Doto", "Martian Mono", monospace; color: var(--accent); overflow-wrap: anywhere; }
+.hearing:not(:empty) { min-height: 60px; padding-bottom: 10px; }
+.type { display: flex; align-items: center; gap: 4px; margin-bottom: 10px; }
+.type input { flex: 1; min-width: 0; height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); font-size: 16px; -webkit-user-select: text; user-select: text; }
+.type input::placeholder, .sheet input::placeholder { color: var(--ink-3); }
+.mic {
+  display: block; width: 100%; height: 72px; border-radius: 24px; border: 1px solid var(--line-hi); background: var(--panel);
+  font: 700 26px/1 "Doto", "Martian Mono", monospace; letter-spacing: 0.04em; transition: background-color 150ms, color 150ms;
+}
+.mic:active { transform: scale(0.985); }
+body[data-state="listening"] .mic { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+body[data-state="thinking"] .mic, body[data-state="speaking"] .mic { border-color: var(--danger); color: var(--danger); }
+body[data-state="listening"] .type, body[data-state="thinking"] .type, body[data-state="speaking"] .type { display: none; }
+
+.sheet { position: fixed; inset: 0; z-index: 2; overflow-y: auto; background: var(--bg); padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(20px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+.sheet .top { justify-content: space-between; }
+.sheet form > :not(.top) { margin-inline: var(--gut); }
+.sheet .note { margin-block: 0 18px; color: var(--ink-2); font-size: 13px; }
+.sheet label { display: block; margin-bottom: 16px; font-size: 13px; color: var(--ink-2); }
+.sheet input { display: block; width: 100%; height: 46px; margin-top: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 16px; -webkit-user-select: text; user-select: text; }
+.sheet small { display: block; margin-top: 6px; color: var(--ink-3); font-size: 12px; }
+.result { min-height: 1.5em; margin-block: 0 14px; font-size: 13px; }
+.result.bad { color: var(--danger); }
+.result.good { color: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) { .mic { transition: none; } .mic:active { transform: none; } }

@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import { nativeFetch } from '../../../ios/native-fetch.mjs';
+import { speakable } from '../../../ios/logic.mjs';
+
+// The iOS page (showcase/ios): its fetch goes through Rust (http_fetch / http_abort), and replies are read aloud.
+const enc = (s) => [...new TextEncoder().encode(s)];
+// A fake Tauri: invoke records each call; the test plays Rust's side on the request's channel.
+function tauri() {
+  const calls = [];
+  class Channel { onmessage = () => {}; }
+  const invoke = async (cmd, args) => { calls.push({ cmd, args }); if (cmd === 'http_fetch' && invoke.refuse) throw invoke.refuse; };
+  return { calls, invoke, Channel };
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+// ---------- a request and its streamed response ----------
+{
+  const t = tauri(), fetch = nativeFetch(t);
+  const pending = fetch('https://api.anthropic.com/v1/sessions', {
+    method: 'post', headers: new Headers({ 'Anthropic-Beta': 'managed-agents-2026-04-01', 'x-api-key': 'keychain' }), body: '{"a":1}',
+  });
+  await tick();
+  const { cmd, args } = t.calls[0];
+  assert.equal(cmd, 'http_fetch');
+  assert.equal(args.method, 'POST', 'the method in capitals');
+  assert.equal(args.url, 'https://api.anthropic.com/v1/sessions');
+  assert.equal(args.headers['anthropic-beta'], 'managed-agents-2026-04-01', 'headers as a plain object');
+  assert.equal(args.body, '{"a":1}');
+  assert.match(args.id, /\S/);
+  args.channel.onmessage({ t: 'head', status: 200, headers: { 'content-type': 'text/event-stream' } });
+  const res = await pending;
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'text/event-stream');
+  // Chunks arrive as they're written; a character split across two chunks survives.
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  const euro = enc('€');
+  args.channel.onmessage({ t: 'chunk', bytes: [...enc('data: 5'), euro[0]] });
+  args.channel.onmessage({ t: 'chunk', bytes: euro.slice(1) });
+  args.channel.onmessage({ t: 'end' });
+  let text = '';
+  for (;;) { const { done, value } = await reader.read(); if (done) break; text += dec.decode(value, { stream: true }); }
+  assert.equal(text, 'data: 5€');
+}
+
+// ---------- no body: GET sends null, 204 has no body ----------
+{
+  const t = tauri(), fetch = nativeFetch(t);
+  const pending = fetch(new URL('https://api.anthropic.com/v1/agents/agent_1'));
+  await tick();
+  assert.equal(t.calls[0].args.method, 'GET');
+  assert.equal(t.calls[0].args.body, null);
+  t.calls[0].args.channel.onmessage({ t: 'head', status: 204, headers: {} });
+  assert.equal((await pending).body, null);
+}
+
+// ---------- failures: Rust refused it, the network dropped, the caller gave up ----------
+{
+  const t = tauri(), fetch = nativeFetch(t);
+  t.invoke.refuse = 'Jarvis only talks to api.anthropic.com';
+  await assert.rejects(fetch('https://evil.example/'), (e) => e instanceof TypeError && /only talks to api\.anthropic\.com/.test(e.message));
+}
+{
+  const t = tauri(), fetch = nativeFetch(t);
+  const pending = fetch('https://api.anthropic.com/v1/sessions');
+  await tick();
+  t.calls[0].args.channel.onmessage({ t: 'error', message: 'connection reset' });
+  await assert.rejects(pending, /connection reset/);
+}
+{
+  // Dropped after the response began: the body read fails, it doesn't end as if complete.
+  const t = tauri(), fetch = nativeFetch(t);
+  const pending = fetch('https://api.anthropic.com/v1/sessions/s/events/stream');
+  await tick();
+  const ch = t.calls[0].args.channel;
+  ch.onmessage({ t: 'head', status: 200, headers: {} });
+  const reader = (await pending).body.getReader();
+  ch.onmessage({ t: 'error', message: 'connection reset' });
+  await assert.rejects(reader.read(), /connection reset/);
+}
+{
+  const t = tauri(), fetch = nativeFetch(t), ac = new AbortController();
+  const pending = fetch('https://api.anthropic.com/v1/sessions/s/events/stream', { signal: ac.signal });
+  await tick();
+  ac.abort();
+  await assert.rejects(pending, (e) => e.name === 'AbortError');
+  const abort = t.calls.find((c) => c.cmd === 'http_abort');
+  assert.equal(abort.args.id, t.calls[0].args.id, 'Rust is told to drop that request');
+  // Already aborted: nothing is sent.
+  const before = t.calls.length;
+  await assert.rejects(fetch('https://api.anthropic.com/v1/sessions', { signal: ac.signal }), (e) => e.name === 'AbortError');
+  assert.equal(t.calls.length, before);
+}
+{
+  // The reader stopped reading (the SDK closed the stream): Rust is told too.
+  const t = tauri(), fetch = nativeFetch(t);
+  const pending = fetch('https://api.anthropic.com/v1/sessions/s/events/stream');
+  await tick();
+  t.calls[0].args.channel.onmessage({ t: 'head', status: 200, headers: {} });
+  await (await pending).body.cancel();
+  assert.ok(t.calls.some((c) => c.cmd === 'http_abort'));
+  t.calls[0].args.channel.onmessage({ t: 'chunk', bytes: [1] }); // late chunks are ignored, not thrown
+}
+
+// ---------- what's read aloud: the words, not the Markdown ----------
+assert.equal(speakable('## Plan\n\n**Two** urgent `emails` from [Ana](https://x.y/z).'), 'Plan. Two urgent emails from Ana.');
+assert.equal(speakable('- first\n- second\n\n1. third'), 'first. second. third');
+assert.equal(speakable('```js\nconst a = 1;\n```\nDone.'), 'Done.');
+assert.equal(speakable('See https://example.com/a/b?c=d for more'), 'See example.com for more');
+assert.equal(speakable('   '), '');
+console.log('iosapp tests passed');
