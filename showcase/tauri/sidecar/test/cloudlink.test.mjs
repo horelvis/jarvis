@@ -10,12 +10,19 @@ const full = { apiKey: KEY, agent: 'agent_01AbC', environment: 'env_01XyZ', vaul
 {
   const text = linkText(full);
   assert.match(text, /^jarvis-cloud:1:/);
-  assert.deepEqual(readLink(text), { ok: true, key: KEY, agent: 'agent_01AbC', environment: 'env_01XyZ', vaults: 'vlt_1, vlt_2', cap: '5.5' });
+  assert.deepEqual(readLink(text), { ok: true, key: KEY, agent: 'agent_01AbC', environment: 'env_01XyZ', vaults: 'vlt_1, vlt_2', cap: '5.5', xai: '' });
   // Spaces and line breaks around a pasted code don't matter.
   assert.equal(readLink(`  ${text}\n`).ok, true);
   // No vaults, no cap.
   assert.deepEqual(readLink(linkText({ apiKey: KEY, agent: 'agent_1', environment: 'env_1', vaults: [], cap: null })),
-    { ok: true, key: KEY, agent: 'agent_1', environment: 'env_1', vaults: '', cap: '' });
+    { ok: true, key: KEY, agent: 'agent_1', environment: 'env_1', vaults: '', cap: '', xai: '' });
+  // The key for live voice goes along when the desktop has one, and only then.
+  const XAI = `xai-${'Zy9'.repeat(20)}`;
+  assert.equal(readLink(linkText(full, { xai: XAI })).xai, XAI);
+  assert.doesNotMatch(linkText(full, { xai: null }), /"x"/);
+  // A damaged one spoils the whole code: half a setup would leave the phone silently without its voice.
+  for (const x of ['short', 7, `xai-${'a'.repeat(20)} with spaces`, null])
+    assert.equal(readLink(`jarvis-cloud:1:${JSON.stringify({ k: KEY, a: 'agent_1', e: 'env_1', x })}`).ok, false, `x: ${JSON.stringify(x)}`);
 }
 
 // ---------- the desktop doesn't write a code it couldn't use itself ----------

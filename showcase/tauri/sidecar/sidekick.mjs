@@ -325,10 +325,12 @@ async function cloudLink(m) {
   if (!panelOpen) return; // only the open panel asks for it
   const s = await cloudNow();
   if (s.error) return panelNote(`Can't connect an iPhone yet: ${s.error}.`, true);
-  const text = linkText(s);
+  // The key for live voice goes along when one is saved, so the phone can talk without anything typed on it.
+  const xai = await auth.resolveApiKey('xai').then((c) => c?.accessToken || null).catch(() => null);
+  const text = linkText(s, { xai });
   if (m.copy === true) {
     const ok = await copyText(text, shellCall).catch(() => false);
-    return panelNote(ok ? 'Copied the setup code. It holds your API key: paste it only into Jarvis on your iPhone.' : "Couldn't copy the setup code.", !ok);
+    return panelNote(ok ? 'Copied the setup code. It holds your API keys: paste it only into Jarvis on your iPhone.' : "Couldn't copy the setup code.", !ok);
   }
   if (panelOpen) send({ type: 'panel', msg: { kind: 'cloudlink', image: qrImage(text) } });
 }
