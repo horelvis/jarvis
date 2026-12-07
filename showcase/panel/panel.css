@@ -169,6 +169,10 @@ html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 25
 .acct-name { display: inline-flex; align-items: center; gap: 10px; }
 /* The Add a server form: name and address, then the key and Save, then the images switch. */
 .addserver { display: grid; gap: 6px; }
+/* Connect an iPhone: the setup code's QR, on white so a camera reads it in either theme. */
+.cloudlink { display: flex; gap: 14px; align-items: center; padding: 8px 0; }
+.cloudlink img { flex: none; width: 220px; height: 220px; border-radius: 8px; background: #fff; image-rendering: pixelated; }
+.cloudlink span { display: grid; gap: 8px; justify-items: start; }
 .addserver .keyform .field { flex: 1 1 0; min-width: 0; }
 /* The page's footer: what's about the whole list on the left, the page arrows on the right. */
 .pfoot {

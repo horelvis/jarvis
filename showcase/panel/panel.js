@@ -1058,8 +1058,19 @@
   };
   // A cloud agent (Claude Managed Agents, sidecar managedagents.mjs): the agent, environment and vaults made in the
   // Claude Console, an Anthropic API key and a spend cap per task. The sidecar checks them with Anthropic before saving;
-  // the key goes to the Keychain and never comes back here (only whether one is saved).
+  // the key goes to the Keychain and never comes back here as text (only whether one is saved, and, when asked for
+  // with Connect an iPhone, inside the QR picture of the setup code).
   const CLOUD = 'cloud-agent';
+  // Connect an iPhone: the sidecar's QR picture of the setup code (kind 'cloudlink'), shown for half a minute.
+  let cloudLinkTimer = 0;
+  function hideCloudLink() { clearTimeout(cloudLinkTimer); if (ui.cloudLink) { ui.cloudLink = null; render(); } }
+  function showCloudLink(image) {
+    if (typeof image !== 'string' || !image.startsWith('data:image/svg+xml;base64,')) return;
+    clearTimeout(cloudLinkTimer);
+    ui.cloudLink = image;
+    cloudLinkTimer = setTimeout(hideCloudLink, 30000);
+    render();
+  }
   function cloudGroup() {
     const c = state.cloudAgent ?? {}, open = ui.key === CLOUD, ready = !!(c.key && c.agent && c.environment);
     if (!open) ui.cloud = null;
@@ -1081,7 +1092,14 @@
           el('small', { className: 'wrap', textContent: ready ? (c.cap ? `Up to $${c.cap} per task.` : 'No spend cap per task.') : 'Needs an Anthropic API key and the agent’s and environment’s ids.' })),
         el('span', { className: 'row-btns' },
           link(open ? 'Cancel' : ready ? 'Change' : 'Set up', () => toggleKey(CLOUD), { k: `addkey:${CLOUD}`, aria: open ? 'Cancel the cloud agent setup' : 'Set up the cloud agent' }),
+          ready && !open ? link(ui.cloudLink ? 'Hide code' : 'Connect an iPhone', () => { if (ui.cloudLink) hideCloudLink(); else send({ type: 'panel_cloudlink' }); },
+            { k: 'cloudlink', aria: ui.cloudLink ? 'Hide the setup code' : 'Show a code for Jarvis on your iPhone to scan' }) : null,
           c.key && !open ? armed('Remove key', 'Confirm', 'cloudkey_remove', 'cloudkey_remove', 'Remove the cloud agent’s API key') : null)),
+      ready && !open && ui.cloudLink ? el('div', { className: 'cloudlink', 'data-anim': 'cloudlink' },
+        el('img', { src: ui.cloudLink, alt: 'A QR code with the cloud agent’s settings', width: 220, height: 220 }),
+        el('span', {},
+          el('small', { className: 'wrap', textContent: 'In Jarvis on your iPhone: Settings, then Scan from your computer. This code holds your API key, so don’t share a picture of it. It hides itself in 30 seconds.' }),
+          link('Copy as text', () => send({ type: 'panel_cloudlink', copy: true }), { k: 'cloudlink-copy', aria: 'Copy the setup code as text' }))) : null,
       open ? el('div', { className: 'addserver', 'data-anim': `key-${CLOUD}` },
         el('div', { className: 'keyform' }, field(`${CLOUD}-key`, 'key', 'Anthropic API key', { type: 'password', placeholder: c.key ? 'API key (saved: type a new one to replace it)' : 'Anthropic API key', max: 300 })),
         el('div', { className: 'keyform' }, field(`${CLOUD}-agent`, 'agent', 'Agent id', { placeholder: 'agent_…', max: 100 }), field(`${CLOUD}-env`, 'environment', 'Environment id', { placeholder: 'env_…', max: 100 })),
@@ -1562,6 +1580,7 @@
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
     }
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
+    else if (m.kind === 'cloudlink') showCloudLink(m.image);
     else if (m.kind === 'brain') onBrain(m);
     else if (m.kind === 'agent_report') { ui.report = { id: String(m.id), text: String(m.text ?? '') }; render(`agent:report:${m.id}`); }
     else if (m.kind === 'copied' && m.which === 'problem') note(m.ok ? t('Copied the error details. Paste them into your report.') : t("Couldn't copy the error details. Try Save diagnostics."), !m.ok);
