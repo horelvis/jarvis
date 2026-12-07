@@ -14,7 +14,9 @@ assert.match(mac, /Voice Provider: Fish Audio, Gemini or VoiceStudio/);
 assert.match(win, /bottom right of the taskbar/);
 assert.ok(!/Ask About an Area|Wake word|Voice Control|Cursor, a little arrow/.test(win), 'features this copy lacks are left out');
 assert.match(linux, /AppIndicator extension/);
-assert.match(linux, /In-app updates are off in this build/);
+assert.match(linux, /checks for updates on its own, from github\.com\/horelvis\/jarvis/);
+assert.ok(!/updates are off/i.test(linux), 'updates are on');
+assert.match(mac, /Install Update <version> and Restart in its icon's menu/, 'the install path the tray menu really shows');
 assert.match(linux, /Wake word \(say "Hey Jarvis"/, 'the wake word on Windows and Linux too (#97)');
 // The settings pages as the panel names them (Speaking, Listening, Shortcuts, General since the split; Routines is an Abilities tab).
 assert.match(mac, /Speaking \(Replies:.*Listening \(Voice Control.*Shortcuts \(.*General \(Sound Effects/);
