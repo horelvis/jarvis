@@ -158,6 +158,8 @@ async function apply(next, key = '') {
     for (const f of FIELDS) store.set(f, next[f]);
     const check = await checkCloud(s, { client: await makeClient(KEY, clientOptions) });
     result(check.ok ? `Saved. Connected to ${check.name}.` : check.error, check.ok ? 'good' : 'bad');
+    // Settings that work are done with: back to the conversation, which says who it's with.
+    if (check.ok) { $('settings').hidden = true; line('tool', `Connected to ${check.name}.`); }
   } catch (err) { result(String(err?.message ?? err), 'bad'); } finally { $('s-save').disabled = false; }
 }
 $('settings-form').addEventListener('submit', (e) => {

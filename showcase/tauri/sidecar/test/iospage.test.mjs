@@ -125,6 +125,7 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   const code = linkText({ apiKey: KEY, agent: 'agent_9', environment: 'env_9', vaults: ['vlt_9'], cap: 2 });
   const scanned = async () => { el('s-result').textContent = ''; await el('s-scan').listeners.click(); return el('s-result').textContent; };
   // Something else's QR code: nothing is saved.
+  el('open-settings').listeners.click();
   api.scan = 'https://example.com/';
   assert.match(await scanned(), /isn't a Jarvis setup code/);
   // Closing the camera without scanning says nothing.
@@ -134,10 +135,14 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   api.scan = new Error('This device has no camera. Paste the setup code instead.');
   assert.match(await scanned(), /no camera/);
   assert.deepEqual(api.secrets, [], 'nothing saved so far');
+  assert.equal(el('settings').hidden, false, 'a code that fails leaves the sheet open, with why');
   assert.equal(saved.get('jarvis.agent'), 'agent_1');
   // The real code: the key goes to the Keychain, the ids to the settings, and the connection is checked.
   api.scan = code;
+  el('open-settings').listeners.click();
   assert.equal(await scanned(), 'Saved. Connected to My agent.');
+  assert.equal(el('settings').hidden, true, 'settings that work close the sheet');
+  assert.equal(lines().at(-1), 'tool: Connected to My agent.', 'and the conversation says so');
   assert.deepEqual(api.secrets, [{ name: 'anthropic', value: KEY }]);
   assert.deepEqual(['agent', 'environment', 'vaults', 'cap'].map((f) => saved.get(`jarvis.${f}`)), ['agent_9', 'env_9', 'vlt_9', '2']);
   assert.equal(saved.has('jarvis.session'), false, 'another agent is another conversation');
