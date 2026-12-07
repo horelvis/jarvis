@@ -38,7 +38,13 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
   private var auto = false
   private var barge = false
   private var timer: DispatchWorkItem?  // the one wait in force: for a first word, or for the quiet after the last
-  private var cleaned = false  // voice processing (echo cancelling) asked for, once
+  private var cleaned = false  // voice processing (echo cancelling) is on
+  // A barge needs two words close together: `base` words had been heard when the current two-second window opened
+  // (`since`), `words` is the count so far, and `skip` is how many leading words weren't yours (her voice leaking in).
+  private var base = 0
+  private var words = 0
+  private var since = Date()
+  private var skip = 0
   private let synth = AVSpeechSynthesizer()
   private var queued = 0  // utterances not yet spoken to the end
 
@@ -117,19 +123,19 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
         try self.session()
         let input = self.engine.inputNode
         if !self.cleaned {
-          self.cleaned = true
-          try? input.setVoiceProcessingEnabled(true)
+          do { try input.setVoiceProcessingEnabled(true); self.cleaned = true } catch { /* asked again next time */ }
         }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
           request.append(buffer)
         }
         self.engine.prepare()
         try self.engine.start()
         self.request = request
         self.heard = ""
+        self.base = 0; self.words = 0; self.skip = 0; self.since = Date()
         self.listening = true
         self.auto = args.auto ?? false
         self.barge = barge
@@ -160,14 +166,19 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
   }
 
   // Words so far. In a barge recording a single word may be her own voice leaking in or a cough: two are you.
+  // The two must come within two seconds of each other, or a stray word now and another a minute later would add up.
   private func partial() {
     if barge {
-      guard heard.split(whereSeparator: { $0 == " " }).count >= 2 else { return }
+      let count = heard.split(whereSeparator: { $0 == " " }).count
+      if Date().timeIntervalSince(since) > 2 { base = words; since = Date() }
+      words = count
+      guard count - base >= 2 else { return }
+      skip = base
       barge = false
       quiet()
       emit(["t": "barge"])
     }
-    emit(["t": "partial", "text": heard])
+    emit(["t": "partial", "text": yours()])
     if auto { wait(quietAfterSpeech) { self.wrapUp() } }
   }
 
@@ -192,7 +203,7 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
   // The recording is over: say what was heard, once.
   private func finish() {
     guard listening else { return }
-    let text = heard
+    let text = yours()
     drop()
     emit(["t": "final", "text": text])
   }
@@ -221,13 +232,21 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
 
   // The best voice this iPhone has for the language: a premium or enhanced one when the user has downloaded it
   // (Settings, Accessibility, Spoken Content, Voices), else the standard one.
+  // What you said: the words heard, without the ones that came before you cut in.
+  private func yours() -> String {
+    skip == 0 ? heard : heard.split(whereSeparator: { $0 == " " }).dropFirst(skip).joined(separator: " ")
+  }
+
   private func voice(_ language: String) -> AVSpeechSynthesisVoice? {
     let wanted = language.replacingOccurrences(of: "_", with: "-").lowercased()
     let short = String(wanted.prefix(2))
     let all = AVSpeechSynthesisVoice.speechVoices()
     let exact = all.filter { $0.language.lowercased() == wanted }
     let near = exact.isEmpty ? all.filter { $0.language.lowercased().hasPrefix(short) } : exact
-    return near.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: language)
+    // Only a better voice than the standard ones beats the system's own choice for the language.
+    let best = near.max { $0.quality.rawValue < $1.quality.rawValue }
+    if let best = best, best.quality != .default { return best }
+    return AVSpeechSynthesisVoice(language: language) ?? best
   }
 
   @objc public func speak(_ invoke: Invoke) throws {

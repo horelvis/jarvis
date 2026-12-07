@@ -155,7 +155,12 @@ async function hear() {
     allowed = null; live = false; setState('idle');
     return line('error', 'Jarvis needs the microphone and speech recognition. Turn them on in the iPhone\'s Settings, under Jarvis, or type instead.');
   }
-  try { await voice('listen', { locale: locale(), auto: true }); setState('listening'); }
+  try {
+    await voice('listen', { locale: locale(), auto: true });
+    // Stop was tapped while the phone was starting to listen: nothing must be left recording, or showing that it is.
+    if (!live) return void voice('stop_listening', { discard: true }).catch(() => {});
+    setState('listening');
+  }
   catch (e) { live = false; line('error', String(e?.message ?? e)); setState('idle'); }
 }
 // While Jarvis thinks and talks, the phone listens for you talking over her.
