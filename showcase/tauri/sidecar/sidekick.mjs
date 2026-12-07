@@ -318,8 +318,10 @@ async function cloudAgentSave(m) {
 }
 // The panel's Connect an iPhone: the saved cloud agent as a setup code (cloudlink.mjs) for Jarvis on iOS. The code holds
 // the API key, so it never goes to the page as text: the panel gets a QR picture, and Copy as text (for the iOS
-// simulator, which has no camera) is done from here. Nothing about it is logged.
+// simulator, which has no camera) is done from here. Nothing about it is logged, and the copy stays on the clipboard
+// until something else is copied.
 async function cloudLink(m) {
+  if (!panelOpen) return; // only the open panel asks for it
   const s = await cloudNow();
   if (s.error) return panelNote(`Can't connect an iPhone yet: ${s.error}.`, true);
   const text = linkText(s);

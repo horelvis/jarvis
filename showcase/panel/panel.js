@@ -1073,6 +1073,8 @@
   }
   function cloudGroup() {
     const c = state.cloudAgent ?? {}, open = ui.key === CLOUD, ready = !!(c.key && c.agent && c.environment);
+    // The code on show is of the settings as they were: gone once they're being changed or the key is removed.
+    if (ui.cloudLink && (open || !ready)) { clearTimeout(cloudLinkTimer); ui.cloudLink = null; }
     if (!open) ui.cloud = null;
     else if (!ui.cloud) ui.cloud = { key: '', agent: c.agent ?? '', environment: c.environment ?? '', vaults: (c.vaults ?? []).join(', '), cap: c.cap != null ? String(c.cap) : '' };
     const f = ui.cloud;
@@ -1557,6 +1559,7 @@
   };
   window.__panelShut = () => {
     disarm(); ui.key = null; unarmQuit();
+    clearTimeout(cloudLinkTimer); ui.cloudLink = null; // a closed panel doesn't keep the setup code
     body.classList.remove('opening');
     if (REDUCED.matches) { body.classList.add('shut'); return; }
     body.classList.add('shutting');
