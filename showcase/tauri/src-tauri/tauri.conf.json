@@ -42,9 +42,18 @@
     "macOS": {
       "minimumSystemVersion": "13.5"
     },
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "externalBin": [
       "binaries/jarvis-node"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEyNzNFQ0E4MzU0OEM1MDgKUldRSXhVZzFxT3h6RXVNMjExbXUxYVpGSnpheTVmRGkrOEZLSk9ROTlCZW5WdEU1RGNYdUk5WWMK",
+      "endpoints": [
+        "https://github.com/horelvis/jarvis/releases/latest/download/latest.json",
+        "https://raw.githubusercontent.com/horelvis/jarvis/updates/latest.json"
+      ]
+    }
   }
 }
