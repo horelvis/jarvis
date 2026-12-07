@@ -315,6 +315,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   const result = checkFinish({ outcome: 'Made a one-page site for Woof Co.', files: [{ path: 'files/index.html', what: 'the page' }] }, { dir: a.dir }).result;
   c.emit('message', { t: 'finish', result }); c.emit('message', { t: 'end', ok: true }); c.emit('close', 0, null); await tick();
   assert.equal(mgr.get(a.id).state, 'done', mgr.get(a.id).reason);
+  await until(() => lastOf('done')); // reported once its record is saved, after the saves above (slow on Windows CI)
   assert.equal(lastOf('done').agent.result.files[0].name, 'index.html');
   assert.equal(mgr.get(a.id).workMs, 60_000, 'only the minute of work counts, not the wait');
   assert.deepEqual(mgr.news().map((n) => [n.id, n.kind]), [[a.id, 'done']], 'done is news');
