@@ -19,7 +19,7 @@ assert.match(Buffer.from(conf.plugins.updater.pubkey, 'base64').toString('utf8')
 assert.equal(conf.bundle.createUpdaterArtifacts, true, 'release builds sign update bundles');
 assert.match(read('../../src-tauri/src/main.rs'), /const UPDATES_ENABLED: bool = true;/, 'update checks on');
 assert.match(read('../../src-tauri/src/main.rs'), /\.plugin\(tauri_plugin_updater::Builder::new\(\)\.build\(\)\)/, 'updater plugin registered');
-assert.match(read('../../../../.github/workflows/update-feed.yml'), /release:\n {4}types: \[published\]/, 'the updates branch follows each published release');
+assert.match(read('../../../../.github/workflows/update-feed.yml'), /release:\r?\n {4}types: \[published\]/, 'the updates branch follows each published release');
 // The README's one-line install commands run this fork's installers.
 assert.match(read('../../../../README.md'), /raw\.githubusercontent\.com\/horelvis\/jarvis\/main\/get\.sh \| bash/, 'README macOS/Linux one-liner');
 assert.match(read('../../../../README.md'), /raw\.githubusercontent\.com\/horelvis\/jarvis\/main\/get\.ps1 \|/, 'README Windows one-liner');

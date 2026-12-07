@@ -16,6 +16,7 @@ assert.ok(!/Ask About an Area|Wake word|Voice Control|Cursor, a little arrow/.te
 assert.match(linux, /AppIndicator extension/);
 assert.match(linux, /checks for updates on its own, from github\.com\/horelvis\/jarvis/);
 assert.ok(!/updates are off/i.test(linux), 'updates are on');
+assert.match(mac, /Install Update <version> and Restart in its icon's menu/, 'the install path the tray menu really shows');
 assert.match(linux, /Wake word \(say "Hey Jarvis"/, 'the wake word on Windows and Linux too (#97)');
 // The settings pages as the panel names them (Speaking, Listening, Shortcuts, General since the split; Routines is an Abilities tab).
 assert.match(mac, /Speaking \(Replies:.*Listening \(Voice Control.*Shortcuts \(.*General \(Sound Effects/);
