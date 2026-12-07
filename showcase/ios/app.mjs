@@ -4,6 +4,7 @@
 //   idle → listening (Talk) → thinking (Send) → speaking → idle; the button stops whatever is going on.
 import { checkCloud, cloudSettings, makeClient } from '../tauri/sidecar/cloudcore.mjs';
 import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
+import { readLink } from '../tauri/sidecar/cloudlink.mjs';
 import { speakable } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
@@ -143,16 +144,14 @@ $('s-new').addEventListener('click', () => {
   $('log').replaceChildren();
   result('The next thing you say starts a new conversation.', 'good');
 });
-$('settings-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
+// Save what the form holds (and a new key, when one was typed or read from a setup code), then check it with Anthropic.
+async function apply(next, key = '') {
   $('s-save').disabled = true;
   try {
-    const typed = $('s-key').value.trim();
-    const next = Object.fromEntries(FIELDS.map((f) => [f, $(`s-${f}`).value.trim()]));
-    const s = cloudSettings(next, typed || hasKey ? KEY : '');
+    const s = cloudSettings(next, key || hasKey ? KEY : '');
     if (s.error) return result(`${s.error.replace(/ \(Settings[^)]*\)/, '')}.`.replace(/^./, (c) => c.toUpperCase()), 'bad');
     result('Checking…');
-    if (typed) { await voice('secret_set', { name: 'anthropic', value: typed }); hasKey = true; $('s-key').value = ''; }
+    if (key) { await voice('secret_set', { name: 'anthropic', value: key }); hasKey = true; $('s-key').value = ''; }
     // Another agent or environment is another conversation.
     if (next.agent !== store.get('agent') || next.environment !== store.get('environment')) forget();
     else drop();
@@ -160,6 +159,30 @@ $('settings-form').addEventListener('submit', async (e) => {
     const check = await checkCloud(s, { client: await makeClient(KEY, clientOptions) });
     result(check.ok ? `Saved. Connected to ${check.name}.` : check.error, check.ok ? 'good' : 'bad');
   } catch (err) { result(String(err?.message ?? err), 'bad'); } finally { $('s-save').disabled = false; }
+}
+$('settings-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  return apply(Object.fromEntries(FIELDS.map((f) => [f, $(`s-${f}`).value.trim()])), $('s-key').value.trim());
+});
+// The quick way: the setup code your computer shows (Settings → Agents → Cloud agent → Connect an iPhone), scanned
+// with the camera or pasted. It fills the form and saves it; the language stays as it is.
+async function useCode(text) {
+  const link = readLink(text);
+  if (!link.ok) return result(link.error, 'bad');
+  const next = { agent: link.agent, environment: link.environment, vaults: link.vaults, cap: link.cap, locale: $('s-locale').value.trim() };
+  for (const f of FIELDS) $(`s-${f}`).value = next[f];
+  await apply(next, link.key);
+}
+$('s-scan').addEventListener('click', async () => {
+  try {
+    const { text } = await voice('scan');
+    if (text) await useCode(text); // nothing: the camera was closed without a code
+  } catch (err) { result(String(err?.message ?? err), 'bad'); }
+});
+$('s-paste').addEventListener('click', async () => {
+  const text = $('s-code').value;
+  $('s-code').value = '';
+  if (text.trim()) await useCode(text);
 });
 
 // ---------- start ----------

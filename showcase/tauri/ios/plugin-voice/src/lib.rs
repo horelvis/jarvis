@@ -96,10 +96,15 @@ async fn secret_set<R: Runtime>(app: AppHandle<R>, name: String, value: Option<S
 async fn secret_has<R: Runtime>(app: AppHandle<R>, name: String) -> Result<bool, String> {
     Ok(app.voice().secret(&name).await?.is_some())
 }
+/// The camera, until it sees a QR code: { text } (empty when the user closed it). The page checks what it says.
+#[command]
+async fn scan<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
+    app.voice().run("scan", json!({})).await
+}
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("voice")
-        .invoke_handler(tauri::generate_handler![watch, authorize, listen, stop_listening, speak, hush, secret_set, secret_has])
+        .invoke_handler(tauri::generate_handler![watch, authorize, listen, stop_listening, speak, hush, secret_set, secret_has, scan])
         .setup(|app, _api| {
             #[cfg(target_os = "ios")]
             let voice = Voice { handle: _api.register_ios_plugin(init_plugin_voice)? };

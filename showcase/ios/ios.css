@@ -66,6 +66,13 @@ body[data-state="listening"] .type, body[data-state="thinking"] .type, body[data
 .sheet label { display: block; margin-bottom: 16px; font-size: 13px; color: var(--ink-2); }
 .sheet input { display: block; width: 100%; height: 46px; margin-top: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 16px; -webkit-user-select: text; user-select: text; }
 .sheet small { display: block; margin-top: 6px; color: var(--ink-3); font-size: 12px; }
+.sheet .wide { display: block; width: calc(100% - 2 * var(--gut)); margin-bottom: 18px; }
+.sheet .paste .row { display: flex; align-items: center; gap: 4px; }
+.sheet .paste input { flex: 1 1 0; min-width: 0; }
+.sheet .paste .quiet { flex: none; margin-top: 6px; }
+.sheet details { margin-bottom: 16px; }
+.sheet summary { padding: 10px 0; color: var(--ink-2); font-size: 13px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-hi); cursor: pointer; }
+.sheet details .note { margin-top: 8px; }
 .result { min-height: 1.5em; margin-block: 0 14px; font-size: 13px; }
 .result.bad { color: var(--danger); }
 .result.good { color: var(--accent); }

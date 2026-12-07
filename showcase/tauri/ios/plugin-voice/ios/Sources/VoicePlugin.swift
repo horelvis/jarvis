@@ -194,6 +194,35 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
     said()
   }
 
+  // ---------- the camera: one QR code (the setup code Jarvis on the computer shows) ----------
+  private var scanning = false
+
+  @objc public func scan(_ invoke: Invoke) {
+    guard AVCaptureDevice.default(for: .video) != nil else {
+      invoke.reject("This device has no camera. Paste the setup code instead.")
+      return
+    }
+    AVCaptureDevice.requestAccess(for: .video) { allowed in
+      DispatchQueue.main.async {
+        guard allowed else {
+          invoke.reject("Jarvis needs the camera to scan the code. Turn it on in the iPhone's Settings, under Jarvis, or paste the code instead.")
+          return
+        }
+        guard !self.scanning, let host = self.manager.viewController else {
+          invoke.reject("The camera is already open")
+          return
+        }
+        self.scanning = true
+        let scanner = ScannerController()
+        scanner.done = { text in
+          self.scanning = false
+          invoke.resolve(["text": text ?? ""])
+        }
+        host.present(scanner, animated: true)
+      }
+    }
+  }
+
   // ---------- Keychain: this device only, readable while it's unlocked ----------
   private func query(_ name: String) -> [String: Any] {
     return [
@@ -232,6 +261,92 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
     } else {
       invoke.resolve(["value": ""])
     }
+  }
+}
+
+// The camera, full screen, until it sees a QR code or the user closes it. `done` is called once, with the code's
+// text or nil. What the code says is the page's to check: this only reads it.
+class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+  var done: ((String?) -> Void)?
+  private let capture = AVCaptureSession()
+  private let queue = DispatchQueue(label: "jarvis.scan")
+  private var preview: AVCaptureVideoPreviewLayer?
+  private var finished = false
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .black
+    if let camera = AVCaptureDevice.default(for: .video), let input = try? AVCaptureDeviceInput(device: camera), capture.canAddInput(input) {
+      capture.addInput(input)
+      let output = AVCaptureMetadataOutput()
+      if capture.canAddOutput(output) {
+        capture.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        if output.availableMetadataObjectTypes.contains(.qr) { output.metadataObjectTypes = [.qr] }
+      }
+      let layer = AVCaptureVideoPreviewLayer(session: capture)
+      layer.videoGravity = .resizeAspectFill
+      view.layer.addSublayer(layer)
+      preview = layer
+    }
+    let hint = UILabel()
+    hint.text = "Point the camera at the code on your computer"
+    hint.textColor = .white
+    hint.textAlignment = .center
+    hint.numberOfLines = 0
+    hint.font = .preferredFont(forTextStyle: .subheadline)
+    let cancel = UIButton(type: .system)
+    cancel.setTitle("Cancel", for: .normal)
+    cancel.setTitleColor(.white, for: .normal)
+    cancel.titleLabel?.font = .preferredFont(forTextStyle: .headline)
+    cancel.addTarget(self, action: #selector(cancelled), for: .touchUpInside)
+    for v in [hint, cancel] {
+      v.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(v)
+    }
+    let safe = view.safeAreaLayoutGuide
+    NSLayoutConstraint.activate([
+      hint.topAnchor.constraint(equalTo: safe.topAnchor, constant: 24),
+      hint.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 24),
+      hint.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -24),
+      cancel.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -24),
+      cancel.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+      cancel.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+    ])
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    preview?.frame = view.bounds
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    queue.async { if !self.capture.isRunning { self.capture.startRunning() } }
+  }
+
+  // Also the way out when the sheet is swiped away.
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    queue.async { if self.capture.isRunning { self.capture.stopRunning() } }
+    report(nil)
+  }
+
+  private func report(_ text: String?) {
+    guard !finished else { return }
+    finished = true
+    done?(text)
+    done = nil
+  }
+
+  @objc private func cancelled() {
+    dismiss(animated: true)
+  }
+
+  func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput objects: [AVMetadataObject], from connection: AVCaptureConnection) {
+    guard !finished, let code = objects.first as? AVMetadataMachineReadableCodeObject, code.type == .qr, let text = code.stringValue else { return }
+    report(text)
+    dismiss(animated: true)
   }
 }
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { linkText } from '../cloudlink.mjs';
 
 // The iOS page itself (showcase/ios/app.mjs) in a fake page: a fake DOM, a fake Tauri whose http_fetch plays the
 // Anthropic API, and the real SDK. What it checks: dropping the conversation in the middle of a turn (a new
@@ -27,7 +28,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 // ---------- Rust's side: the voice plugin and the Anthropic API ----------
 const enc = (s) => [...new TextEncoder().encode(s)];
-const api = { requests: [], sessions: new Map(), n: 0, onSend: () => {} };
+const api = { requests: [], sessions: new Map(), n: 0, onSend: () => {}, secrets: [], scan: '' };
 const reply = (ch, status, body) => {
   ch.onmessage({ t: 'head', status, headers: { 'content-type': 'application/json' } });
   ch.onmessage({ t: 'chunk', bytes: enc(JSON.stringify(body)) });
@@ -42,6 +43,8 @@ class Channel { onmessage = () => {}; }
 async function invoke(cmd, a = {}) {
   if (cmd === 'plugin:voice|secret_has') return true;
   if (cmd === 'plugin:voice|authorize') return { mic: true, speech: true };
+  if (cmd === 'plugin:voice|scan') { if (api.scan instanceof Error) throw api.scan.message; return { text: api.scan }; }
+  if (cmd === 'plugin:voice|secret_set') api.secrets.push(a);
   if (cmd.startsWith('plugin:voice|') || cmd === 'http_abort') return { ok: true };
   assert.equal(cmd, 'http_fetch');
   const u = new URL(a.url), ch = a.channel, id = u.pathname.match(/\/v1\/sessions\/([^/]+)/)?.[1];
@@ -115,6 +118,39 @@ assert.equal(saved.get('jarvis.session'), 'sesn_2', 'the same agent keeps its co
 api.onSend = answering('Still here');
 type('are you there?');
 assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conversation goes on');
+
+// ---------- settings from the computer: scanning its QR code, or pasting the code ----------
+{
+  const KEY = `sk-ant-api03-${'aB3_-'.repeat(19)}AA`;
+  const code = linkText({ apiKey: KEY, agent: 'agent_9', environment: 'env_9', vaults: ['vlt_9'], cap: 2 });
+  const scanned = async () => { el('s-result').textContent = ''; await el('s-scan').listeners.click(); return el('s-result').textContent; };
+  // Something else's QR code: nothing is saved.
+  api.scan = 'https://example.com/';
+  assert.match(await scanned(), /isn't a Jarvis setup code/);
+  // Closing the camera without scanning says nothing.
+  api.scan = '';
+  assert.equal(await scanned(), '');
+  // No camera (the simulator), or not allowed: said as it is.
+  api.scan = new Error('This device has no camera. Paste the setup code instead.');
+  assert.match(await scanned(), /no camera/);
+  assert.deepEqual(api.secrets, [], 'nothing saved so far');
+  assert.equal(saved.get('jarvis.agent'), 'agent_1');
+  // The real code: the key goes to the Keychain, the ids to the settings, and the connection is checked.
+  api.scan = code;
+  assert.equal(await scanned(), 'Saved. Connected to My agent.');
+  assert.deepEqual(api.secrets, [{ name: 'anthropic', value: KEY }]);
+  assert.deepEqual(['agent', 'environment', 'vaults', 'cap'].map((f) => saved.get(`jarvis.${f}`)), ['agent_9', 'env_9', 'vlt_9', '2']);
+  assert.equal(saved.has('jarvis.session'), false, 'another agent is another conversation');
+  assert.equal(el('s-agent').value, 'agent_9', 'the form shows what was read');
+  assert.ok(![...Object.values(els)].some((e) => String(e.value).includes(KEY) || e.textContent.includes(KEY)), 'the key is nowhere on the page');
+  // Pasting the code does the same.
+  el('s-code').value = `  ${linkText({ apiKey: KEY, agent: 'agent_7', environment: 'env_7', vaults: [], cap: null })}  `;
+  await el('s-paste').listeners.click();
+  assert.equal(el('s-result').textContent, 'Saved. Connected to My agent.');
+  assert.equal(saved.get('jarvis.agent'), 'agent_7');
+  assert.equal(saved.has('jarvis.vaults'), false);
+  assert.equal(el('s-code').value, '', 'the pasted code is cleared');
+}
 
 console.log('iospage: ok');
 process.exit(0);

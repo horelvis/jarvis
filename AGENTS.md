@@ -22,7 +22,10 @@ hears you, `sidecar/cloudchat.mjs` holds the conversation (one session, a turn p
 must stay free of Node built-ins, they are bundled into the page) and Apple's voice reads the reply. Speech and the
 Keychain are the Swift plugin `ios/plugin-voice`. The page reaches the internet only through `http_fetch`
 (`ios/src-tauri/src/http.rs`): the Anthropic API and nothing else, signed in Rust with the key from the Keychain, which
-the page can save but never read. No sidecar, overlay, hands or Live mode there.
+the page can save but never read. No sidecar, overlay, hands or Live mode there. Nobody types the settings on the
+phone: the desktop panel's Connect an iPhone (Agents, Cloud agent) shows them as a QR code for the phone to scan
+(`sidecar/cloudlink.mjs` is the code's format, shared by both; `cloudqr.mjs` draws it). That code holds the API key:
+the sidecar hands the panel only the picture, does Copy as text itself, and never logs it.
 
 ## Commands
 

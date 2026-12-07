@@ -44,23 +44,34 @@
       <h2>Settings</h2>
       <button class="quiet" id="close-settings" type="button">Close</button>
     </header>
-    <p class="note">Jarvis talks to your agent on Claude Managed Agents. Copy these from the Claude Console (platform.claude.com).</p>
-    <label>Anthropic API key
-      <input id="s-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="sk-ant-…">
-      <small id="s-key-note">Kept in this iPhone's Keychain. It's never shown again.</small>
+    <p class="note">Jarvis talks to your agent on Claude Managed Agents. The quick way: in Jarvis on your computer, open Settings, Agents, Cloud agent and choose Connect an iPhone. Then scan the code it shows.</p>
+    <button class="pill go wide" id="s-scan" type="button">Scan from your computer</button>
+    <label class="paste">No camera? Copy the code as text there and paste it here
+      <span class="row">
+        <input id="s-code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="jarvis-cloud:…">
+        <button class="quiet" id="s-paste" type="button">Use it</button>
+      </span>
     </label>
-    <label>Agent id
-      <input id="s-agent" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="agent_…">
-    </label>
-    <label>Environment id
-      <input id="s-environment" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="env_…">
-    </label>
-    <label>Vault ids (optional)
-      <input id="s-vaults" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="vlt_…, vlt_…">
-    </label>
-    <label>Spend cap per conversation, in US dollars (optional)
-      <input id="s-cap" type="text" inputmode="decimal" autocomplete="off" placeholder="5">
-    </label>
+    <details>
+      <summary>Type them instead</summary>
+      <p class="note">Copy these from the Claude Console (platform.claude.com).</p>
+      <label>Anthropic API key
+        <input id="s-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="sk-ant-…">
+        <small id="s-key-note">Kept in this iPhone's Keychain. It's never shown again.</small>
+      </label>
+      <label>Agent id
+        <input id="s-agent" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="agent_…">
+      </label>
+      <label>Environment id
+        <input id="s-environment" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="env_…">
+      </label>
+      <label>Vault ids (optional)
+        <input id="s-vaults" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="vlt_…, vlt_…">
+      </label>
+      <label>Spend cap per conversation, in US dollars (optional)
+        <input id="s-cap" type="text" inputmode="decimal" autocomplete="off" placeholder="5">
+      </label>
+    </details>
     <label>Language you speak (optional)
       <input id="s-locale" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="es-ES">
       <small>Leave empty to use this iPhone's language.</small>
