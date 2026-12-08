@@ -11,7 +11,7 @@ import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { readLink } from '../tauri/sidecar/cloudlink.mjs';
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
 import { liveCall } from './live.mjs';
-import { speakable, speaker, wave } from './logic.mjs';
+import { speakable, speaker, wave, callClock } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -148,6 +148,9 @@ const call = liveCall({
       document.body.dataset.call = call.on ? 'on' : '';
       $('history').hidden = !call.on;
       if (!call.on) showHistory(false);
+      // The clock counts from when she can hear you, not from the ringing.
+      if (!call.on) answered = 0;
+      else if (!answered && m.state !== 'connecting') answered = clock();
       if (call.on !== !!drawing) animate(call.on);
       setState(m.state);
     }
@@ -168,7 +171,7 @@ const call = liveCall({
 // Drawn every frame while a call is on.
 const voiceWave = wave();
 const DOT = { cell: 5, size: 3, rows: 4 }; // rows: how many dots a column may rise above the middle, and fall below
-let drawing = 0;
+let drawing = 0, answered = 0;
 const clock = () => (globalThis.performance?.now?.() ?? Date.now());
 function draw() {
   const canvas = $('eq'), ctx = canvas.getContext?.('2d');
@@ -196,11 +199,15 @@ function draw() {
   }
   ctx.globalAlpha = 1;
 }
+function tick() {
+  const text = answered ? callClock(clock() - answered) : '';
+  if ($('clock').textContent !== text) $('clock').textContent = text;
+}
 function animate(on) {
   globalThis.cancelAnimationFrame?.(drawing);
   drawing = 0;
-  if (!on) { voiceWave.reset(); return draw(); }
-  const frame = () => { draw(); drawing = globalThis.requestAnimationFrame?.(frame) ?? 0; };
+  if (!on) { voiceWave.reset(); tick(); return draw(); }
+  const frame = () => { draw(); tick(); drawing = globalThis.requestAnimationFrame?.(frame) ?? 0; };
   frame();
 }
 function showHistory(yes) {

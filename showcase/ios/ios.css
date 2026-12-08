@@ -30,6 +30,15 @@ button { border: 0; background: none; padding: 0; cursor: pointer; }
 body[data-state="listening"] .status { color: var(--accent); }
 body[data-state="speaking"] .status { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .status { transition: none; } }
+/* A call is the whole screen: what she is doing, as large as the width allows, and how long you have been talking,
+   together in the middle of it. With History open they go back up to make room for the words. */
+.clock { display: none; margin: 0 var(--gut); font: 600 22px/1 "Doto", "Martian Mono", monospace; letter-spacing: 0.06em; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+body[data-call="on"] .clock { display: block; }
+body[data-call="on"]:not([data-history="on"]) .status { margin-top: auto; margin-bottom: 12px; font-size: clamp(40px, 15vw, 64px); }
+body[data-call="on"]:not([data-history="on"]) .clock { margin-bottom: auto; }
+body[data-call="on"]:not([data-history="on"]) .log { display: none; }
+body[data-call="on"][data-history="on"] .status { margin-bottom: 6px; }
+body[data-call="on"][data-history="on"] .clock { margin-bottom: 12px; font-size: 16px; }
 .quiet { color: var(--ink-2); font-size: 13px; padding: 10px 0 10px 12px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-hi); }
 
 /* The conversation runs down the page, newest at the bottom; your words are the dim ones. */

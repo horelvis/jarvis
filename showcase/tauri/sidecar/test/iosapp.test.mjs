@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { nativeFetch } from '../../../ios/native-fetch.mjs';
-import { speakable, speaker, wave } from '../../../ios/logic.mjs';
+import { speakable, speaker, wave, callClock } from '../../../ios/logic.mjs';
 
 // The iOS page (showcase/ios): its fetch goes through Rust (http_fetch / http_abort), and replies are read aloud.
 const enc = (s) => [...new TextEncoder().encode(s)];
@@ -161,3 +161,10 @@ assert.equal(speakable('   '), '');
 }
 
 console.log('iosapp tests passed');
+
+// How long a call has lasted, as the screen shows it.
+assert.equal(callClock(0), '0:00');
+assert.equal(callClock(59_999), '0:59');
+assert.equal(callClock(61_000), '1:01');
+assert.equal(callClock(3_725_000), '1:02:05', 'past an hour the hours lead');
+assert.equal(callClock(-5), '0:00', 'never negative');

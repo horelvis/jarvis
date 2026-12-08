@@ -71,3 +71,10 @@ export function wave({ every = 90, speed = 46, grow = 160 } = {}) {
     reset() { kept = []; loudest = 0; since = null; },
   };
 }
+
+/** How long a call has lasted, for the screen: 0:07, 12:40, 1:02:05. */
+export function callClock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), two = (n) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
