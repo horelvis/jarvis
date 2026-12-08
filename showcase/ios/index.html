@@ -37,6 +37,8 @@
   <!-- One bar with everything inside it: write and the arrow sends; with nothing written, the handset calls. -->
   <form class="type" id="type">
     <input id="typed" type="text" placeholder="Message" aria-label="Type a message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send">
+    <!-- In a call the bar is her voice: the handset slides to the left and this is her voice: a line, and what she says spreading from its middle. -->
+    <canvas class="eq" id="eq" aria-hidden="true"></canvas>
     <button class="send" type="submit">Send</button>
     <button class="mic" id="mic" type="button">Talk</button>
   </form>

@@ -43,3 +43,31 @@ export function speaker() {
     reset() { msgs = new Map(); },
   };
 }
+
+/**
+ * Her voice as a wave that moves: levels come in as she speaks (push), and at any moment marks(now, width) says where
+ * each one is drawn. A mark is the loudest level of `every` ms; it enters at the right edge and travels left at
+ * `speed` pixels a second, growing to its height over `grow` ms so it doesn't pop in. Nothing said is nothing
+ * drawn: the line through the middle is the caller's.
+ *   push(v, now)  v from 0 to 1; out of range is held to it
+ *   marks(now, width) → [{ x, h }] with x from the left edge and h from 0 to 1, oldest first; old ones are dropped
+ *   reset()
+ */
+export function wave({ every = 90, speed = 46, grow = 160 } = {}) {
+  let kept = [], loudest = 0, since = null;
+  return {
+    push(v, now) {
+      v = Math.max(0, Math.min(1, Number(v) || 0));
+      since ??= now;
+      loudest = Math.max(loudest, v);
+      if (now - since < every) return;
+      if (loudest > 0) kept.push({ t: now, v: Math.sqrt(loudest) }); // the root lifts quiet speech, which is most of it
+      loudest = 0; since = now;
+    },
+    marks(now, width) {
+      kept = kept.filter((m) => (now - m.t) * speed / 1000 <= width);
+      return kept.map((m) => ({ x: width - (now - m.t) * speed / 1000, h: m.v * Math.min(1, (now - m.t) / grow) }));
+    },
+    reset() { kept = []; loudest = 0; since = null; },
+  };
+}

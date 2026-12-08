@@ -5,7 +5,7 @@
 //              sent straight into the socket (not through the page: that many messages a second would be wasted trips)
 //   play     ← base64 PCM16 mono from the page, queued on a player; flush drops what hasn't played yet (you cut in)
 // Both run on one engine with voice processing on, so her voice is taken out of what the microphone hears.
-// What it reports (see src/lib.rs): {t:'live', e:'open' | 'message' | 'close' | 'played', ...}.
+// What it reports (see src/lib.rs): {t:'live', e:'open' | 'message' | 'close' | 'played' | 'level', ...}.
 import AVFoundation
 import Tauri
 
@@ -98,15 +98,79 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
     ended(task, code: 1006, reason: reason)
   }
 
+  // ---------- the ringing tone: something to hear while the call connects ----------
+  // Its own small player, apart from the call's engine, so nothing about the call's audio depends on it. It stops
+  // the moment the microphone starts (she can hear you) or the call ends.
+  private var ringer: AVAudioPlayer?
+
+  func ring() {
+    if ringer != nil { return }
+    do {
+      try audioSession()
+      let player = try AVAudioPlayer(data: LiveCall.ringTone())
+      player.numberOfLoops = -1
+      player.volume = 1
+      player.play()
+      ringer = player
+    } catch { /* no tone: the call goes on without it */ }
+  }
+
+  func stopRing() {
+    ringer?.stop()
+    ringer = nil
+  }
+
+  /// She picked up: a note that is sounding is let finish, so a call that connects at once is still heard to ring.
+  private func answerRing() {
+    guard let player = ringer, player.isPlaying, player.currentTime < LiveCall.ringNote else { return stopRing() }
+    player.numberOfLoops = 0
+  }
+
+  private static let ringNote = 1.5
+
+  // The tone you hear while the other end rings, as a WAV in memory: 1.5 s of 425 Hz, 3 s quiet. Its overtones
+  // are what a phone's small speaker carries; the plain note alone is barely heard on it.
+  private static func ringTone() -> Data {
+    let rate = 24000.0
+    let parts: [(seconds: Double, sounding: Bool)] = [(ringNote, true), (3.0, false)]
+    var samples = [Int16]()
+    for part in parts {
+      let n = Int(part.seconds * rate)
+      for i in 0..<n {
+        guard part.sounding else {
+          samples.append(0)
+          continue
+        }
+        // Eased in and out over 30 ms, so the note doesn't click.
+        let edge = min(1, Double(min(i, n - 1 - i)) / (0.03 * rate))
+        let t = 2 * Double.pi * 425 * Double(i) / rate
+        let note = (sin(t) + 0.5 * sin(2 * t) + 0.3 * sin(3 * t)) / 1.8
+        samples.append(Int16(note * edge * 0.95 * Double(Int16.max)))
+      }
+    }
+    var data = Data()
+    func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+    let bytes = UInt32(samples.count * 2)
+    data.append(contentsOf: Array("RIFF".utf8)); put(36 + bytes); data.append(contentsOf: Array("WAVEfmt ".utf8))
+    put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(rate)); put(UInt32(rate) * 2); put(UInt16(2)); put(UInt16(16))
+    data.append(contentsOf: Array("data".utf8)); put(bytes)
+    samples.withUnsafeBufferPointer { data.append(Data(buffer: $0)) }
+    return data
+  }
+
   // ---------- audio ----------
   // Once per call: setting the session up again while she talks silences her for a moment, and done for every
   // piece of her voice it left only the end of each sentence to be heard.
-  private func wire() throws {
+  private func audioSession() throws {
     if active { return }
     let s = AVAudioSession.sharedInstance()
     try s.setCategory(.playAndRecord, mode: .voiceChat, options: [.defaultToSpeaker, .allowBluetooth])
     try s.setActive(true, options: .notifyOthersOnDeactivation)
     active = true
+  }
+
+  private func wire() throws {
+    try audioSession()
     if !wired {
       try engine.inputNode.setVoiceProcessingEnabled(true)
       engine.attach(player)
@@ -116,6 +180,7 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
 
   /// The microphone into the socket, from now until stopAudio or close.
   func startMic(rate: Double, play: Double?, before: String, after: String) throws {
+    answerRing()
     try wire()
     self.before = before
     self.after = after
@@ -163,7 +228,25 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
       engine.pause()
       engine.connect(player, to: engine.mainMixerNode, format: format)
       playFormat = format
+      meter(format)
       try engine.start()
+    }
+  }
+
+  // How loud her voice is as it plays, for the page to draw: {t:'live', e:'level', v} with v from 0 to 1, about
+  // twenty times a second while there is sound, and one 0 when it stops.
+  private func meter(_ format: AVAudioFormat) {
+    player.removeTap(onBus: 0)
+    var sounding = false
+    player.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+      guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
+      var sum: Float = 0
+      for i in 0..<Int(buffer.frameLength) { sum += samples[i] * samples[i] }
+      let level = min(1, (sum / Float(buffer.frameLength)).squareRoot() * 4)
+      if level < 0.01 && !sounding { return }
+      sounding = level >= 0.01
+      let v = sounding ? Double(level) : 0
+      DispatchQueue.main.async { self?.emit(["t": "live", "e": "level", "v": v]) }
     }
   }
 
@@ -183,6 +266,7 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
       if running { engine.pause() }
       engine.connect(player, to: engine.mainMixerNode, format: format)
       playFormat = format
+      meter(format)
       if running { try engine.start() }
     }
     guard let format = playFormat else { return }
@@ -214,6 +298,7 @@ final class LiveCall: NSObject, URLSessionWebSocketDelegate {
   }
 
   private func stopAudio() {
+    stopRing()
     flush()
     if micOn {
       engine.inputNode.removeTap(onBus: 0)

@@ -10,6 +10,7 @@
 //! her voice out of the speaker; the page speaks the provider's protocol and never holds its key):
 //!   {t:'live', e:'open'}                  {t:'live', e:'message', data}   a text frame from the provider
 //!   {t:'live', e:'close', code, reason}   {t:'live', e:'played'}          everything queued has been heard
+//!   {t:'live', e:'level', v}              how loud her voice is right now, 0 to 1 (for the page's equalizer)
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -146,6 +147,11 @@ async fn live_play<R: Runtime>(app: AppHandle<R>, pcm: String, rate: f64) -> Res
     }
     app.voice().run("livePlay", json!({ "pcm": pcm, "rate": rate })).await
 }
+/// A ringing tone while the call connects; it stops by itself when the microphone starts or the call ends.
+#[command]
+async fn live_ring<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
+    app.voice().run("liveRing", json!({})).await
+}
 #[command]
 async fn live_flush<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
     app.voice().run("liveFlush", json!({})).await
@@ -157,7 +163,7 @@ async fn live_close<R: Runtime>(app: AppHandle<R>) -> Result<Value, String> {
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("voice")
-        .invoke_handler(tauri::generate_handler![watch, authorize, listen, stop_listening, speak, hush, secret_set, secret_has, scan, live_open, live_send, live_mic, live_play, live_flush, live_close])
+        .invoke_handler(tauri::generate_handler![watch, authorize, listen, stop_listening, speak, hush, secret_set, secret_has, scan, live_open, live_send, live_mic, live_play, live_ring, live_flush, live_close])
         .setup(|app, _api| {
             #[cfg(target_os = "ios")]
             let voice = Voice { handle: _api.register_ios_plugin(init_plugin_voice)? };

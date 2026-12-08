@@ -11,7 +11,7 @@ import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { readLink } from '../tauri/sidecar/cloudlink.mjs';
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
 import { liveCall } from './live.mjs';
-import { speakable, speaker } from './logic.mjs';
+import { speakable, speaker, wave } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -148,10 +148,12 @@ const call = liveCall({
       document.body.dataset.call = call.on ? 'on' : '';
       $('history').hidden = !call.on;
       if (!call.on) showHistory(false);
+      if (call.on !== !!drawing) animate(call.on);
       setState(m.state);
     }
     else if (m.t === 'error') line('error', m.message);
     else if (m.t === 'note') line('tool', m.text);
+    else if (m.t === 'level') voiceWave.push(m.v, clock());
     else if (m.t === 'caption') {
       const p = turnLine[m.who] ??= line(m.who === 'you' ? 'you' : '', '');
       p.textContent = m.text;
@@ -160,6 +162,47 @@ const call = liveCall({
     }
   },
 });
+// Her voice in the message bar, in the same dots as the page's lettering: a row of dots through the middle, dim
+// while she is quiet, and columns of dots that rise and fall from it with what she says. Each sound starts at the
+// centre and travels to both sides, like a ripple (logic.mjs wave() keeps the marks and how far each has gone).
+// Drawn every frame while a call is on.
+const voiceWave = wave();
+const DOT = { cell: 5, size: 3, rows: 4 }; // rows: how many dots a column may rise above the middle, and fall below
+let drawing = 0;
+const clock = () => (globalThis.performance?.now?.() ?? Date.now());
+function draw() {
+  const canvas = $('eq'), ctx = canvas.getContext?.('2d');
+  if (!ctx) return;
+  const ratio = globalThis.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) { canvas.width = Math.round(w * ratio); canvas.height = Math.round(h * ratio); }
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#78ffe2';
+  const { cell, size, rows } = DOT;
+  const mid = w / 2, marks = voiceWave.marks(clock(), mid).map((m) => ({ out: mid - m.x, h: m.h }));
+  const columns = Math.floor((mid - size / 2) / cell); // either side of the middle one
+  const dot = (column, row, alpha) => {
+    ctx.globalAlpha = alpha;
+    ctx.fillRect(Math.round(mid + column * cell - size / 2), Math.round(h / 2 + row * cell - size / 2), size, size);
+  };
+  for (let c = -columns; c <= columns; c++) {
+    // How tall this column stands: the loudest sound passing it, lower the further from the centre.
+    const d = Math.abs(c) * cell;
+    let loud = 0;
+    for (const m of marks) { const off = (d - m.out) / 6; loud = Math.max(loud, m.h * Math.exp(-off * off)); }
+    const tall = Math.round(loud * (1 - 0.5 * d / mid) * rows);
+    dot(c, 0, tall ? 1 : 0.4);
+    for (let r = 1; r <= tall; r++) { const a = r === tall ? 0.55 : 1; dot(c, -r, a); dot(c, r, a); }
+  }
+  ctx.globalAlpha = 1;
+}
+function animate(on) {
+  globalThis.cancelAnimationFrame?.(drawing);
+  drawing = 0;
+  if (!on) { voiceWave.reset(); return draw(); }
+  const frame = () => { draw(); drawing = globalThis.requestAnimationFrame?.(frame) ?? 0; };
+  frame();
+}
 function showHistory(yes) {
   document.body.dataset.history = yes ? 'on' : '';
   $('history').textContent = yes ? 'Hide history' : 'History';

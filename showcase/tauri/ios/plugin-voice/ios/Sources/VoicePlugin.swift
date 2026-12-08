@@ -362,6 +362,13 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
     }
   }
 
+  @objc public func liveRing(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.call.ring()
+      invoke.resolve(["ok": true])
+    }
+  }
+
   @objc public func liveFlush(_ invoke: Invoke) {
     DispatchQueue.main.async {
       self.call.flush()

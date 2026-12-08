@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { nativeFetch } from '../../../ios/native-fetch.mjs';
-import { speakable, speaker } from '../../../ios/logic.mjs';
+import { speakable, speaker, wave } from '../../../ios/logic.mjs';
 
 // The iOS page (showcase/ios): its fetch goes through Rust (http_fetch / http_abort), and replies are read aloud.
 const enc = (s) => [...new TextEncoder().encode(s)];
@@ -136,6 +136,28 @@ assert.equal(speakable('   '), '');
   sp.reset();
   assert.equal(sp.shown('m6'), '');
   assert.deepEqual(sp.text('m1', 'Fresh.'), ['Fresh.']);
+}
+
+// ---------- her voice as a wave: what is drawn, and where, at any moment ----------
+{
+  const w = wave({ every: 100, speed: 50, grow: 200 });
+  // Nothing said: nothing but the caller's middle line.
+  assert.deepEqual(w.marks(0, 300), []);
+  // A mark is the loudest level of each 100 ms, and it is born at the right edge with no height.
+  w.push(0.04, 1000); w.push(0.25, 1040); w.push(0.09, 1100);
+  assert.deepEqual(w.marks(1100, 300), [{ x: 300, h: 0 }]);
+  // It grows to its height (the root of the level) while it travels left at an even pace.
+  assert.deepEqual(w.marks(1200, 300), [{ x: 295, h: 0.25 }]);
+  assert.deepEqual(w.marks(1300, 300), [{ x: 290, h: 0.5 }]);
+  assert.deepEqual(w.marks(3100, 300), [{ x: 200, h: 0.5 }]);
+  // Silence leaves a gap, not a mark; out of range is held to the top.
+  w.push(0, 3150); w.push(0, 3200);
+  w.push(7, 3250); w.push(0, 3300);
+  assert.deepEqual(w.marks(3500, 300).map((m) => m.h), [0.5, 1]);
+  // What has crossed the whole bar is gone.
+  assert.deepEqual(w.marks(1100 + 6100, 300).map((m) => m.h), [1]);
+  w.reset();
+  assert.deepEqual(w.marks(9000, 300), []);
 }
 
 console.log('iosapp tests passed');

@@ -78,6 +78,19 @@ body[data-call="on"]:not([data-history="on"]) .log { visibility: hidden; }
 .mic:active { transform: scale(0.94); }
 body:not([data-state="idle"]) .mic { background: var(--danger); border-color: var(--danger); color: #3a0d06; }
 body:not([data-state="idle"]) .mic::before { width: 30px; height: 30px; margin: -15px 0 0 -15px; -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 8.4c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 12.48c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.18 7.46 6.4 12 6.4s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1c-1.44-.47-2.99-.72-4.59-.72z'/%3E%3C/svg%3E"); mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 8.4c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 12.48c-.18-.17-.29-.42-.29-.7 0-.28.11-.53.29-.71C3.34 8.18 7.46 6.4 12 6.4s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28-.79-.74-1.69-1.36-2.67-1.85-.33-.16-.56-.5-.56-.9v-3.1c-1.44-.47-2.99-.72-4.59-.72z'/%3E%3C/svg%3E"); }
+/* A call: the handset slides to the left end of the bar and the rest of it becomes her voice. The bar is the
+   container the slide is measured against (100cqw is its inner width). */
+.type { container-type: inline-size; }
+.mic { transition: background 200ms, border-color 200ms, color 200ms, transform 900ms cubic-bezier(0.3, 0.7, 0.1, 1); }
+/* The bars come in after the handset has crossed, so the slide is seen on its own. */
+@keyframes eq-in { from { opacity: 0; } to { opacity: 1; } }
+.eq { display: none; animation: eq-in 500ms 500ms both; flex: 1; min-width: 0; width: 0; height: 44px; margin: 0 -38px 0 58px; }
+body[data-call="on"] .type { padding-left: 6px; }
+body[data-call="on"] .type input, body[data-call="on"] .type .send { display: none; }
+body[data-call="on"] .eq { display: block; }
+body[data-call="on"] .mic { transform: translateX(calc(-100cqw + 44px)); }
+body[data-call="on"] .mic:active { transform: translateX(calc(-100cqw + 44px)) scale(0.94); }
+@media (prefers-reduced-motion: reduce) { .mic { transition: none; } .eq { animation: none; } }
 /* Send, a round arrow, takes the handset's place once something is written; in a call both stay. */
 .send {
   position: relative; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 0; line-height: 0; cursor: pointer;

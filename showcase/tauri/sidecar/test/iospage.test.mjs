@@ -17,7 +17,7 @@ const el = (id) => els[id] ??= {
 };
 globalThis.document = {
   getElementById: (id) => (id === 'hint' && !els.hint ? null : el(id)),
-  createElement: () => ({ className: '', textContent: '' }),
+  createElement: () => ({ className: '', textContent: '', style: {} }),
   body: { dataset: {} },
 };
 const saved = new Map(Object.entries({ 'jarvis.agent': 'agent_1', 'jarvis.environment': 'env_1' }));
@@ -266,7 +266,9 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   assert.deepEqual(did('live_open')[0], { url: 'wss://api.x.ai/v1/realtime?model=grok-voice-3.0' });
   assert.ok(!JSON.stringify(api.voice).includes(XAI), 'no key in anything the page sends');
   assert.equal(state(), 'connecting/End');
+  assert.equal(document.body.dataset.call, 'on', 'the screen is a call from the first moment, not once it connects');
   assert.deepEqual(did('listen'), [], 'no speech recognition in a call');
+  assert.deepEqual(api.voice.map(([c]) => c).filter((c) => c === 'live_open' || c === 'live_ring'), ['live_open', 'live_ring'], 'it rings while the call connects, asked for after the call is placed');
   // Connected: the session is described, and once the provider agrees the microphone goes in.
   api.hear({ t: 'live', e: 'open' });
   await pause();
@@ -318,6 +320,8 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   assert.equal(state(), 'speaking/End');
   api.hear({ t: 'live', e: 'played' });
   assert.equal(state(), 'listening/End');
+  // Her voice's level is taken in without a screen to draw on (the wave itself is checked in iosapp.test.mjs).
+  api.hear({ t: 'live', e: 'level', v: 0.5 });
   // You cut in: what she hasn't said yet is dropped.
   server({ type: 'response.created', response: { id: 'r2' } });
   server({ type: 'response.output_audio.delta', response_id: 'r2', delta: 'BAUG' });

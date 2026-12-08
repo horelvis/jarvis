@@ -6,6 +6,7 @@
 //   on(e): {t:'state', state}   connecting | listening | thinking | speaking | idle (the call is over)
 //          {t:'caption', who, text, done}   who: you | jarvis; text is the whole turn so far
 //          {t:'error', message}   why the call ended, in words for the screen
+//          {t:'level', v}         how loud her voice is right now, 0 to 1
 //          {t:'note', text}       something the provider complained about without ending the call
 import { createRealtimeLive } from '../tauri/sidecar/realtime.mjs';
 
@@ -95,7 +96,6 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
     get on() { return !!live; },
     async start() {
       if (live) return;
-      show('connecting');
       const mine = live = createRealtimeLive({
         emit: onLive, key: KEY, card, systemInstruction: instructions,
         log: (text) => on({ t: 'note', text }), // what the provider complains about, for History
@@ -105,14 +105,21 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
           const s = nativeSocket(voice);
           socket = s; // before the call is placed: its first messages may come at once
           await voice('live_open', { url });
+          // Something to hear until she can hear you (the phone stops it then). Asked for after the call is placed:
+          // placing a call first clears whatever audio the last one left, and would take the tone with it.
+          voice('live_ring').catch(() => {});
           return s;
         },
       });
+      // Said only now that the call exists: whoever hears it asks at once whether a call is on (the screen changes
+      // with that answer).
+      show('connecting');
       await mine.start();
     },
     stop() { if (live) over(); },
     note(text) { live?.pushNote(text); },
     feed(m) {
+      if (m.e === 'level') return void (live && on({ t: 'level', v: m.v }));
       if (m.e === 'played') { playing = false; if (live) settle(); } else socket?.feed(m);
     },
   };
