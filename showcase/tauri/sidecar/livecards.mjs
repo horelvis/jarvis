@@ -10,4 +10,6 @@ export const GROK_CARD = {
     'altair', 'carina', 'helios', 'helix', 'iris', 'kepler', 'luna', 'lux', 'orion', 'perseus', 'zagan', 'zenith'],
   defaultVoice: 'eve',
   inRate: 16000, outRate: 24000, images: false, localCutIn: false,
+  // Tools the provider runs itself, with nothing to answer from here: the phone's call asks for them.
+  search: [{ type: 'web_search' }, { type: 'x_search' }],
 };

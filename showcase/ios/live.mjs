@@ -99,6 +99,7 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
       const mine = live = createRealtimeLive({
         emit: onLive, key: KEY, card, systemInstruction: instructions,
         log: (text) => on({ t: 'note', text }), // what the provider complains about, for History
+        tools: card.search ?? null, // what the provider can look up by itself (the web, X)
         silenceMs: 900, // a breath or a thought mid-sentence isn't the end of your turn
         reasoning: 'none', // a phone call is small talk and quick questions: answering at once matters more than thinking first ...(language ? { languageHint: language } : {}),
         connect: async (url) => {

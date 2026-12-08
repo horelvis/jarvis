@@ -277,6 +277,7 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   assert.equal(config.session.turn_detection.type, 'server_vad');
   assert.equal(config.session.turn_detection.silence_duration_ms, 900, 'a pause mid-sentence is not the end of a turn');
   assert.deepEqual(config.session.reasoning, { effort: 'none' }, 'she answers at once instead of thinking first');
+  assert.deepEqual(config.session.tools, [{ type: 'web_search' }, { type: 'x_search' }], 'she can look things up on the web and on X');
   assert.match(config.session.instructions, /live voice call/);
   assert.deepEqual(did('live_mic'), [], 'no microphone before the session is set up');
   server({ type: 'session.updated' });
