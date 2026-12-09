@@ -46,19 +46,23 @@ export function nativeSocket(voice) {
 
 /**
  * voice(cmd, args): the plugin. card: the provider's card. instructions: what she is told about the call.
- * language: an optional BCP-47 tag for the transcription of what you say. Returns { start, stop, note, feed, on }:
+ * language: an optional BCP-47 tag for the transcription of what you say. tools: more for her to call besides the
+ * card's own (the protocol's function declarations; a value or a function, read when the call is placed), and
+ * onTool({ name, args }): what answers them, with text or { error } (it may take its time). Returns { start, stop, note, feed, on }:
  * feed(m) takes the plugin's {t:'live'} messages, note(text) hands her a typed line, `on` is whether a call is up.
  */
-export function liveCall({ voice, card, instructions, language = null, on }) {
+export function liveCall({ voice, card, instructions, language = null, tools = null, onTool = null, on }) {
   let socket = null, live = null, mic = false, playing = false, state = 'idle';
+  let working = 0; // tools of hers being answered
   let queue = Promise.resolve(), cuts = 0; // her voice's pieces, in order; a cut-in or the end of the call drops the rest
   const show = (next) => { if (state !== next) { state = next; on({ t: 'state', state: next }); } };
   // The adapter is listening again as soon as the provider has sent the whole reply; the phone may still be saying it.
-  const settle = () => show(playing && live?.state === 'listening' ? 'speaking' : live?.state === 'closed' || !live ? 'idle' : live.state);
+  // While something she asked for is being fetched, she is thinking, whatever the adapter says.
+  const settle = () => show(!live || live.state === 'closed' ? 'idle' : live.state !== 'listening' ? live.state : playing ? 'speaking' : working ? 'thinking' : 'listening');
   function over() {
     const had = live;
     cuts++;
-    live = null; socket = null; mic = false; playing = false;
+    live = null; socket = null; mic = false; playing = false; working = 0;
     had?.stop();
     voice('live_close').catch(() => {});
     show('idle');
@@ -87,7 +91,21 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
       queue = queue.then(() => voice('live_flush')).catch(() => {}); // after the piece on its way, so it's dropped too
       settle();
     } else if (e.type === 'caption') on({ t: 'caption', who: e.who === 'user' ? 'you' : 'jarvis', text: e.text, done: e.done });
-    else if (e.type === 'error') {
+    else if (e.type === 'toolCall') {
+      // Each is answered, however long it takes, and the answers go back together for her to speak from. A call
+      // that ended meanwhile gets nothing.
+      const mine = live;
+      working++;
+      settle();
+      const answer = (c) => Promise.resolve().then(() => (onTool ? onTool({ name: c.name, args: c.args ?? {} }) : { error: 'No such tool here.' }))
+        .then((r) => (typeof r === 'string' ? { output: r } : r ?? { output: '' }), (err) => ({ error: String(err?.message ?? err) }));
+      Promise.all(e.calls.map(async (c) => ({ id: c.id, name: c.name, response: await answer(c) }))).then((responses) => {
+        if (live !== mine) return;
+        working--;
+        mine.respond(responses);
+        settle();
+      });
+    } else if (e.type === 'error') {
       on({ t: 'error', message: (WHY[e.reason] ?? WHY.dropped)(card) });
       over();
     }
@@ -99,7 +117,8 @@ export function liveCall({ voice, card, instructions, language = null, on }) {
       const mine = live = createRealtimeLive({
         emit: onLive, key: KEY, card, systemInstruction: instructions,
         log: (text) => on({ t: 'note', text }), // what the provider complains about, for History
-        tools: card.search ?? null, // what the provider can look up by itself (the web, X)
+        // What the provider can look up by itself (the web, X), and what the page answers for her.
+        tools: () => { const all = [...(card.search ?? []), ...((typeof tools === 'function' ? tools() : tools) ?? [])]; return all.length ? all : null; },
         silenceMs: 900, // a breath or a thought mid-sentence isn't the end of your turn
         reasoning: 'none', // a phone call is small talk and quick questions: answering at once matters more than thinking first ...(language ? { languageHint: language } : {}),
         connect: async (url) => {

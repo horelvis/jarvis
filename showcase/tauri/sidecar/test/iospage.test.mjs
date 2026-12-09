@@ -242,6 +242,19 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   assert.equal(saved.get('jarvis.agent'), 'agent_7');
   assert.equal(saved.has('jarvis.vaults'), false);
   assert.equal(el('s-code').value, '', 'the pasted code is cleared');
+  // The same agent with other vaults (an account connected since): the old conversation was started without them and
+  // would never get them, so it is left behind.
+  saved.set('jarvis.session', 'sesn_before');
+  el('s-code').value = linkText({ apiKey: KEY, agent: 'agent_7', environment: 'env_7', vaults: ['vlt_7'], cap: null });
+  await el('s-paste').listeners.click();
+  assert.equal(saved.get('jarvis.vaults'), 'vlt_7');
+  assert.equal(saved.has('jarvis.session'), false, 'new vaults are a new conversation');
+  // The same settings again keep the conversation.
+  saved.set('jarvis.session', 'sesn_kept');
+  el('s-code').value = linkText({ apiKey: KEY, agent: 'agent_7', environment: 'env_7', vaults: ['vlt_7'], cap: null });
+  await el('s-paste').listeners.click();
+  assert.equal(saved.get('jarvis.session'), 'sesn_kept', 'nothing changed: the conversation goes on');
+  saved.delete('jarvis.vaults'); saved.delete('jarvis.session');
 }
 
 // ---------- live voice: a setup code with the voice key makes Talk a call ----------
@@ -277,13 +290,15 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   assert.equal(config.session.turn_detection.type, 'server_vad');
   assert.equal(config.session.turn_detection.silence_duration_ms, 900, 'a pause mid-sentence is not the end of a turn');
   assert.deepEqual(config.session.reasoning, { effort: 'none' }, 'she answers at once instead of thinking first');
-  assert.deepEqual(config.session.tools, [{ type: 'web_search' }, { type: 'x_search' }], 'she can look things up on the web and on X');
+  assert.deepEqual(config.session.tools.slice(0, 2), [{ type: 'web_search' }, { type: 'x_search' }], 'she can look things up on the web and on X');
+  assert.deepEqual(config.session.tools.slice(2).map((t) => `${t.type} ${t.name} ${t.parameters.required}`), ['function ask_agent request'], 'and hand a task to your agent');
   assert.match(config.session.instructions, /live voice call/);
   assert.deepEqual(did('live_mic'), [], 'no microphone before the session is set up');
   server({ type: 'session.updated' });
   await pause();
   assert.deepEqual(did('live_mic'), [{ rate: 16000, play: 24000, before: '{"type":"input_audio_buffer.append","audio":"', after: '"}' }]);
   assert.equal(state(), 'listening/End');
+  assert.equal(lines().at(-1), 'tool: Your agent is on the call');
   // A call is heard, not read: the words are out of sight unless History is tapped.
   assert.equal(document.body.dataset.call, 'on');
   assert.equal(el('history').hidden, false);
@@ -334,6 +349,53 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   type('and in Tokyo?');
   await pause();
   assert.ok(did('live_send').some((m) => m.text.includes('and in Tokyo?')), 'the typed line goes into the call');
+  // She hands a task to your agent: while it works the screen says so, its answer goes back into the call for her
+  // to say, and the phone's own voice stays out of it.
+  {
+    const before = api.onSend;
+    let go;
+    api.onSend = (id, events) => { if (events.some((e) => e.type === 'user.message')) go = () => answering('You have two meetings today.')(id, events); };
+    server({ type: 'response.created', response: { id: 'r3' } });
+    server({ type: 'response.function_call_arguments.done', response_id: 'r3', call_id: 'c1', name: 'ask_agent', arguments: '{"request":"What is on my calendar today?"}' });
+    server({ type: 'response.done', response: { id: 'r3' } });
+    assert.ok(await until(() => go), 'the request reaches the agent');
+    assert.equal(state(), 'thinking/End');
+    assert.equal(el('status').textContent, 'Asking agent', 'the screen says who she is waiting for');
+    assert.ok(!did('live_send').some((m) => m.text.includes('function_call_output')), 'nothing goes back before the agent answers');
+    go();
+    assert.ok(await until(() => did('live_send').some((m) => m.text.includes('function_call_output'))), "the agent's answer goes back");
+    const sent = did('live_send').map((m) => JSON.parse(m.text));
+    assert.deepEqual(sent.find((m) => m.item?.type === 'function_call_output').item, { type: 'function_call_output', call_id: 'c1', output: 'You have two meetings today.' });
+    assert.equal(sent.at(-1).type, 'response.create', 'and she is asked to say it');
+    assert.deepEqual(did('speak'), [], "the phone's own voice stays out of a call");
+    assert.ok(lines().includes('jarvis: You have two meetings today.'), 'History keeps what the agent said');
+    assert.equal(state(), 'listening/End');
+    api.onSend = before;
+  }
+  // Two things handed over at once, and you hang up during the first: the second never reaches the agent, not even
+  // when you call again straight away.
+  {
+    const before = api.onSend, asked = [];
+    api.onSend = (id, events) => {
+      const said = events.find((e) => e.type === 'user.message');
+      if (said) asked.push(said.content[0].text);
+      else if (events.some((e) => e.type === 'user.interrupt')) api.push(id, { id: `i${++n}`, type: 'session.status_idle', stop_reason: { type: 'end_turn' } });
+    };
+    server({ type: 'response.created', response: { id: 'r4' } });
+    server({ type: 'response.function_call_arguments.done', response_id: 'r4', call_id: 'c2', name: 'ask_agent', arguments: '{"request":"Check my mail"}' });
+    server({ type: 'response.function_call_arguments.done', response_id: 'r4', call_id: 'c3', name: 'ask_agent', arguments: '{"request":"Check my calendar"}' });
+    server({ type: 'response.done', response: { id: 'r4' } });
+    assert.ok(await until(() => asked.length === 1), 'the first reaches the agent');
+    const opened = did('live_open').length;
+    el('mic').listeners.click(); // hang up
+    assert.equal(state(), 'idle/Talk');
+    el('mic').listeners.click(); // and call again
+    assert.ok(await until(() => did('live_open').length === opened + 1), 'the second call is placed');
+    await pause(80);
+    assert.deepEqual(asked, ['Check my mail'], 'what the ended call still had waiting is dropped');
+    assert.ok(!did('live_send').some((m) => m.text.includes('"c2"') || m.text.includes('"c3"')), 'and nothing of it goes into the new call');
+    api.onSend = before;
+  }
   // End hangs up.
   el('mic').listeners.click();
   assert.equal(state(), 'idle/Talk');

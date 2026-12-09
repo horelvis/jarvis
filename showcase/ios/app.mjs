@@ -30,6 +30,16 @@ const store = {
 const VOICE = 'The user is talking to you by voice on their iPhone, and your reply is read aloud to them. Answer the way people speak: plain sentences, the answer first, a few sentences at most unless they ask for more. No Markdown, lists, tables, code blocks or web addresses unless they ask for them. Reply in the language they speak.';
 // What she is told at the start of a live call.
 const CALL = 'You are Jarvis, on a live voice call with the user on their iPhone: everything you say is heard out loud, the moment you say it, and they can cut in any time. Talk like on the phone: one to three short sentences, plain words, contractions. No markdown, lists, emoji, links or code: they would be read aloud. Reply in the language they are speaking and keep to it; only switch when they clearly do. You can search the web and X: do it for anything recent or that you are not sure of (news, weather, prices, scores, facts), say in a few words that you are looking it up, then give the answer, not the sources.';
+// Added when the user's agent is set up on this phone: the call can hand it work.
+const CALL_AGENT = ' You can also hand work to the user\'s own agent with ask_agent: it knows them and can use their accounts and tools (mail, calendar, files, whatever they connected). Use it for anything about their own things or that needs doing for them, never for small talk or what a search answers. It can take a minute: first say in a few words that you are asking their agent, and when its answer comes back, tell it in your own short spoken words.';
+const ASK_AGENT = {
+  type: 'function', name: 'ask_agent',
+  description: "Hand a question or a task to the user's own agent, which knows them and can use their connected accounts and tools. It may take a minute. Returns the agent's answer as text.",
+  parameters: {
+    type: 'object', required: ['request'],
+    properties: { request: { type: 'string', description: "What to ask or do, whole and in the user's language: the agent has not heard the call, so include every detail it needs." } },
+  },
+};
 const LABEL = { idle: 'Talk', listening: 'Done', thinking: 'Stop', speaking: 'Stop', connecting: 'End' };
 const STATUS = { idle: 'Ready', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking', connecting: 'Calling' };
 let state = 'idle', chat = null, hasKey = false, hasVoiceKey = false, allowed = null, talking = false, asking = null;
@@ -61,6 +71,7 @@ const settings = () => cloudSettings(Object.fromEntries(FIELDS.map((f) => [f, st
 // ---------- the agent ----------
 function onChat(m) {
   if (m.t === 'session') store.set('session', m.id);
+  else if (handed) { if (m.t === 'text') { handed.push(m.text); line('', m.text); } else if (m.t === 'tool') line('tool', `Using ${m.name.replace(/_/g, ' ')}`); else if (m.t === 'ask') { asking = m.id; $('ask-text').textContent = m.question; $('ask').hidden = false; } else if (m.t === 'ask_cancel' && asking === m.id) closeAsk(); }
   else if (m.t === 'delta' || m.t === 'text') { if (!muted) answer(m); }
   else if (m.t === 'tool') { if (!muted) line('tool', `Using ${m.name.replace(/_/g, ' ')}`); }
   else if (m.t === 'ask') { asking = m.id; $('ask-text').textContent = m.question; $('ask').hidden = false; }
@@ -69,6 +80,32 @@ function onChat(m) {
   else if (m.t === 'state' && m.state === 'thinking' && state === 'thinking') $('status').textContent = STATUS.thinking;
 }
 function closeAsk() { asking = null; $('ask').hidden = true; }
+// In a call she hands the agent a task: its answer is kept for her to say (and written to History), never read
+// aloud by the phone itself. One at a time: the agent has one conversation.
+// calls counts the calls ended: a request still waiting its turn when its call ends is dropped, even if another
+// call is on by then.
+let handed = null, handing = Promise.resolve(), calls = 0;
+function askAgent(request) {
+  const mine = calls;
+  const run = async () => {
+    const s = settings();
+    if (s.error) return { error: 'Their agent is not set up on this phone.' };
+    if (!call.on || mine !== calls) return { error: 'The call is over.' };
+    line('tool', `Asking your agent: ${request}`);
+    $('status').textContent = 'Asking agent'; // until the call's next change of state says otherwise
+    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', system: VOICE, on: onChat });
+    const turn = chat, texts = handed = [];
+    const result = await turn.say(request).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
+    if (handed === texts) handed = null;
+    closeAsk();
+    if (!result.ok) {
+      if (/session (is gone|ended|failed)|spend cap/i.test(result.error ?? '') && turn === chat) forget();
+      return { error: result.error || 'The agent could not answer.' };
+    }
+    return texts.join('\n') || 'Done.';
+  };
+  return handing = handing.then(run, run);
+}
 // What the agent is saying: on the screen as it is written, and aloud a sentence at a time.
 function answer(m) {
   const ready = m.t === 'delta' ? feed.delta(m.id, m.text) : feed.text(m.id, m.text);
@@ -140,17 +177,25 @@ function forget() { drop(); store.set('session', ''); }
 // What each of you is saying, a line per turn, rewritten as it grows.
 const turnLine = { you: null, jarvis: null };
 const call = liveCall({
-  voice, card: GROK_CARD, instructions: CALL, language: store.get('locale') || null,
+  voice, card: GROK_CARD, language: store.get('locale') || null,
+  // Read as the call is placed: the agent may have been set up since the page opened.
+  instructions: () => CALL + (settings().error ? '' : CALL_AGENT),
+  tools: () => (settings().error ? [] : [ASK_AGENT]),
+  onTool: ({ name, args }) => (name === 'ask_agent' ? askAgent(String(args.request ?? '')) : { error: 'No such tool.' }),
   on(m) {
     if (m.t === 'state') {
-      if (m.state === 'idle') turnLine.you = turnLine.jarvis = null;
+      if (m.state === 'idle') { calls++; turnLine.you = turnLine.jarvis = null; if (handed) { handed = null; chat?.stop(); closeAsk(); } }
       // In a call the words are out of sight (History shows them); once it ends they are the screen again.
       document.body.dataset.call = call.on ? 'on' : '';
       $('history').hidden = !call.on;
       if (!call.on) showHistory(false);
       // The clock counts from when she can hear you, not from the ringing.
       if (!call.on) answered = 0;
-      else if (!answered && m.state !== 'connecting') answered = clock();
+      else if (!answered && m.state !== 'connecting') {
+        answered = clock();
+        // Whether she can reach your agent in this call: said once, in History.
+        line('tool', settings().error ? 'Your agent is not set up on this phone: scan the code again to add it' : 'Your agent is on the call');
+      }
       if (call.on !== !!drawing) animate(call.on);
       setState(m.state);
     }
@@ -309,8 +354,9 @@ async function apply(next, key = '', voiceKey = '') {
     if (key) { await voice('secret_set', { name: 'anthropic', value: key }); hasKey = true; $('s-key').value = ''; }
     // The key for live voice comes only in a setup code: nobody types it here.
     if (voiceKey) { await voice('secret_set', { name: 'xai', value: voiceKey }); hasVoiceKey = true; }
-    // Another agent or environment is another conversation.
-    if (next.agent !== store.get('agent') || next.environment !== store.get('environment')) forget();
+    // Another agent or environment is another conversation; so are other vaults (a session keeps the ones it started
+    // with).
+    if (['agent', 'environment', 'vaults'].some((f) => next[f] !== store.get(f))) forget();
     else drop();
     for (const f of FIELDS) store.set(f, next[f]);
     const check = await checkCloud(s, { client: await makeClient(KEY, clientOptions) });

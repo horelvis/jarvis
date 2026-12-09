@@ -30,7 +30,10 @@ to speech with Grok Voice over the desktop's own adapter (`sidecar/realtime.mjs`
 `livecards.mjs`, all three free of Node built-ins too). The page speaks the protocol; the plugin's `LiveCall.swift`
 carries it: a socket only to the addresses in `LIVE` (`plugin-voice/src/lib.rs`), signed in Rust, the microphone straight
 into it and her voice out of the speaker. The card's `search` lists the tools the provider runs by itself (web and X
-search); the call asks for them and has nothing to answer. No sidecar, overlay or hands there. Nobody types the settings on the
+search); the call asks for them and has nothing to answer. With the agent set up, the call also offers her `ask_agent`
+(`showcase/ios/app.mjs`): she hands your agent a task through the same conversation, one at a time, and says its
+answer; a request still waiting when the call ends is dropped.
+No sidecar, overlay or hands there. Nobody types the settings on the
 phone: the desktop panel's Connect an iPhone (Agents, Cloud agent) shows them as a QR code for the phone to scan
 (`sidecar/cloudlink.mjs` is the code's format, shared by both; `cloudqr.mjs` draws it). That code holds the API key (and the xAI key, when one is saved):
 the sidecar hands the panel only the picture, does Copy as text itself, and never logs it.
