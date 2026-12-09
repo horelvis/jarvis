@@ -36,7 +36,10 @@ answer; a request still waiting when the call ends is dropped. While a call fill
 in the middle (`showcase/ios/avatar.mjs`, the desktop's globe from `showcase/jarvis`, which `ios/build.sh` copies in). No sidecar, overlay or hands there. Nobody types the settings on the
 phone: the desktop panel's Connect an iPhone (Agents, Cloud agent) shows them as a QR code for the phone to scan
 (`sidecar/cloudlink.mjs` is the code's format, shared by both; `cloudqr.mjs` draws it). That code holds the API key (and the xAI key, when one is saved):
-the sidecar hands the panel only the picture, does Copy as text itself, and never logs it.
+the sidecar hands the panel only the picture, does Copy as text itself, and never logs it. A code can be made for
+someone else in the house (a name and their vault ids, `linkFor` in `cloudlink.mjs`): the same agent and keys, with
+their vaults instead of yours, never both, and the name is told to her and to the agent when a conversation begins.
+That keeps accounts apart by configuration, not by security: every phone holds the same API key.
 
 ## Commands
 

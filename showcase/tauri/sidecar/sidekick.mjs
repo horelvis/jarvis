@@ -58,7 +58,7 @@ import { pickNotch } from './notch.mjs';
 import { DEFAULT_VOICE, FISH_CHOICES } from './fish.mjs';
 import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
 import { checkCloud, cloudSettings } from './managedagents.mjs';
-import { linkText } from './cloudlink.mjs';
+import { linkFor, linkText } from './cloudlink.mjs';
 import { qrImage } from './cloudqr.mjs';
 import { createContainerHost, dockerCli, dockerProblem } from './containerrun.mjs';
 import { createModelProxy } from './modelproxy.mjs';
@@ -327,7 +327,10 @@ async function cloudLink(m) {
   if (s.error) return panelNote(`Can't connect an iPhone yet: ${s.error}.`, true);
   // The key for live voice goes along when one is saved, so the phone can talk without anything typed on it.
   const xai = await auth.resolveApiKey('xai').then((c) => c?.accessToken || null).catch(() => null);
-  const text = linkText(s, { xai });
+  // Made for someone else in the house (a name, their vaults): the same agent and keys with their accounts, not yours.
+  const person = linkFor(m.name, m.vaults);
+  if (person?.error) return panelNote(`${person.error}.`, true);
+  const text = linkText(s, { xai, person });
   if (m.copy === true) {
     const ok = await copyText(text, shellCall).catch(() => false);
     return panelNote(ok ? 'Copied the setup code. It holds your API keys: paste it only into Jarvis on your iPhone.' : "Couldn't copy the setup code.", !ok);

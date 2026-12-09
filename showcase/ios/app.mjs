@@ -8,7 +8,7 @@
 // to speech with the voice provider, who decides the turns. The agent conversation stays for what is typed.
 import { checkCloud, cloudSettings, makeClient } from '../tauri/sidecar/cloudcore.mjs';
 import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
-import { readLink } from '../tauri/sidecar/cloudlink.mjs';
+import { personName, readLink } from '../tauri/sidecar/cloudlink.mjs';
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
 import { avatar } from './avatar.mjs';
 import { liveCall } from './live.mjs';
@@ -21,7 +21,7 @@ const voice = (cmd, args = {}) => invoke(`plugin:voice|${cmd}`, args);
 const clientOptions = { fetch: nativeFetch({ invoke, Channel }), dangerouslyAllowBrowser: true };
 // The key stays in the Keychain: Rust replaces this stand-in on every request.
 const KEY = 'keychain';
-const FIELDS = ['agent', 'environment', 'vaults', 'cap', 'locale'];
+const FIELDS = ['agent', 'environment', 'vaults', 'cap', 'locale', 'name'];
 const store = {
   get(name) { try { return localStorage.getItem(`jarvis.${name}`) ?? ''; } catch { return ''; } },
   set(name, value) { try { value ? localStorage.setItem(`jarvis.${name}`, value) : localStorage.removeItem(`jarvis.${name}`); } catch {} },
@@ -67,6 +67,9 @@ function line(kind, text) {
   return p;
 }
 const locale = () => store.get('locale') || navigator.language || null;
+// Who this phone is for, told to her and to the agent when a conversation begins: '' when the settings name nobody.
+const person = () => personName(store.get('name')) || '';
+const who = () => (person() ? ` The user's name is ${person()}.` : '');
 const settings = () => cloudSettings(Object.fromEntries(FIELDS.map((f) => [f, store.get(f)])), hasKey ? KEY : '');
 
 // ---------- the agent ----------
@@ -94,7 +97,7 @@ function askAgent(request) {
     if (!call.on || mine !== calls) return { error: 'The call is over.' };
     line('tool', `Asking your agent: ${request}`);
     $('status').textContent = 'Asking agent'; // until the call's next change of state says otherwise
-    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', system: VOICE, on: onChat });
+    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', system: VOICE + who(), on: onChat });
     const turn = chat, texts = handed = [];
     const result = await turn.say(request).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
     if (handed === texts) handed = null;
@@ -139,7 +142,7 @@ async function send(text) {
   setState('thinking');
   if (running) await running.catch(() => {}); // the turn you talked over: let it finish stopping
   if (mine !== sends) return; // stopped meanwhile
-  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', system: VOICE, on: onChat });
+  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', system: VOICE + who(), on: onChat });
   muted = false; feed.reset(); shown.clear();
   if (live) overhear();
   const turn = chat, said = running = turn.say(text), result = await said;
@@ -180,7 +183,7 @@ const turnLine = { you: null, jarvis: null };
 const call = liveCall({
   voice, card: GROK_CARD, language: store.get('locale') || null,
   // Read as the call is placed: the agent may have been set up since the page opened.
-  instructions: () => CALL + (settings().error ? '' : CALL_AGENT),
+  instructions: () => CALL + who() + (settings().error ? '' : CALL_AGENT),
   tools: () => (settings().error ? [] : [ASK_AGENT]),
   onTool: ({ name, args }) => (name === 'ask_agent' ? askAgent(String(args.request ?? '')) : { error: 'No such tool.' }),
   on(m) {
@@ -195,7 +198,7 @@ const call = liveCall({
       else if (!answered && m.state !== 'connecting') {
         answered = clock();
         // Whether she can reach your agent in this call: said once, in History.
-        line('tool', settings().error ? 'Your agent is not set up on this phone: scan the code again to add it' : 'Your agent is on the call');
+        line('tool', settings().error ? 'Your agent is not set up on this phone: scan the code again to add it' : `Your agent is on the call${person() ? `, as ${person()}` : ''}`);
       }
       if (call.on !== !!drawing) animate(call.on);
       setState(m.state);
@@ -358,14 +361,16 @@ async function apply(next, key = '', voiceKey = '') {
   try {
     call.stop();
     const s = cloudSettings(next, key || hasKey ? KEY : '');
+    if (personName(next.name) === null) return result('That name can\'t be used: letters only, up to four words.', 'bad');
+    next = { ...next, name: personName(next.name) };
     if (s.error) return result(`${s.error.replace(/ \(Settings[^)]*\)/, '')}.`.replace(/^./, (c) => c.toUpperCase()), 'bad');
     result('Checking…');
     if (key) { await voice('secret_set', { name: 'anthropic', value: key }); hasKey = true; $('s-key').value = ''; }
     // The key for live voice comes only in a setup code: nobody types it here.
     if (voiceKey) { await voice('secret_set', { name: 'xai', value: voiceKey }); hasVoiceKey = true; }
     // Another agent or environment is another conversation; so are other vaults (a session keeps the ones it started
-    // with).
-    if (['agent', 'environment', 'vaults'].some((f) => next[f] !== store.get(f))) forget();
+    // with) and another person (the agent was told who it is talking to).
+    if (['agent', 'environment', 'vaults', 'name'].some((f) => next[f] !== store.get(f))) forget();
     else drop();
     for (const f of FIELDS) store.set(f, next[f]);
     const check = await checkCloud(s, { client: await makeClient(KEY, clientOptions) });
@@ -379,11 +384,12 @@ $('settings-form').addEventListener('submit', (e) => {
   return apply(Object.fromEntries(FIELDS.map((f) => [f, $(`s-${f}`).value.trim()])), $('s-key').value.trim());
 });
 // The quick way: the setup code your computer shows (Settings → Agents → Cloud agent → Connect an iPhone), scanned
-// with the camera or pasted. It fills the form and saves it; the language stays as it is.
+// with the camera or pasted. It fills the form and saves it; the language stays as it is. The name is the code's
+// too: one made for nobody in particular clears it.
 async function useCode(text) {
   const link = readLink(text);
   if (!link.ok) return result(link.error, 'bad');
-  const next = { agent: link.agent, environment: link.environment, vaults: link.vaults, cap: link.cap, locale: $('s-locale').value.trim() };
+  const next = { agent: link.agent, environment: link.environment, vaults: link.vaults, cap: link.cap, locale: $('s-locale').value.trim(), name: link.name };
   for (const f of FIELDS) $(`s-${f}`).value = next[f];
   await apply(next, link.key, link.xai);
 }
