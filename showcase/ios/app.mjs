@@ -10,6 +10,7 @@ import { checkCloud, cloudSettings, makeClient } from '../tauri/sidecar/cloudcor
 import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { readLink } from '../tauri/sidecar/cloudlink.mjs';
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
+import { avatar } from './avatar.mjs';
 import { liveCall } from './live.mjs';
 import { speakable, speaker, wave, callClock } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
@@ -198,10 +199,12 @@ const call = liveCall({
       }
       if (call.on !== !!drawing) animate(call.on);
       setState(m.state);
+      // She is on the screen for as long as the call is, doing what it does.
+      face?.show(call.on); face?.state(m.state);
     }
     else if (m.t === 'error') line('error', m.message);
     else if (m.t === 'note') line('tool', m.text);
-    else if (m.t === 'level') voiceWave.push(m.v, clock());
+    else if (m.t === 'level') { voiceWave.push(m.v, clock()); face?.voice(m.v); }
     else if (m.t === 'caption') {
       const p = turnLine[m.who] ??= line(m.who === 'you' ? 'you' : '', '');
       p.textContent = m.text;
@@ -216,7 +219,7 @@ const call = liveCall({
 // Drawn every frame while a call is on.
 const voiceWave = wave();
 const DOT = { cell: 5, size: 3, rows: 4 }; // rows: how many dots a column may rise above the middle, and fall below
-let drawing = 0, answered = 0;
+let drawing = 0, answered = 0, face = null, drawn = 0;
 const clock = () => (globalThis.performance?.now?.() ?? Date.now());
 function draw() {
   const canvas = $('eq'), ctx = canvas.getContext?.('2d');
@@ -252,7 +255,13 @@ function animate(on) {
   globalThis.cancelAnimationFrame?.(drawing);
   drawing = 0;
   if (!on) { voiceWave.reset(); tick(); return draw(); }
-  const frame = () => { draw(); tick(); drawing = globalThis.requestAnimationFrame?.(frame) ?? 0; };
+  face ??= avatar($('avatar'));
+  drawn = clock();
+  const frame = () => {
+    const now = clock();
+    draw(); tick(); face?.step(Math.min(1 / 30, (now - drawn) / 1000)); drawn = now;
+    drawing = globalThis.requestAnimationFrame?.(frame) ?? 0;
+  };
   frame();
 }
 function showHistory(yes) {

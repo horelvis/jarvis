@@ -13,6 +13,8 @@ ES="${ESBUILD:-../sidecar/node_modules/.bin/esbuild}"
 # The page: its HTML and CSS as they are, Jarvis's two faces, and one script (the CSP allows no inline code).
 rm -rf dist && mkdir -p dist/fonts
 cp "$WEB/index.html" "$WEB/ios.css" dist/
+# Jarvis on the call screen: the desktop's own drawing code, as it is.
+mkdir -p dist/jarvis && cp ../../jarvis/core.js ../../jarvis/jarvis.js ../../jarvis/10-dither.js dist/jarvis/
 cp ../../onboarding/fonts/doto.woff2 ../../onboarding/fonts/martian-mono.woff2 dist/fonts/
 "$ES" "$WEB/app.mjs" --bundle --platform=browser --format=iife --target=safari15 --minify --external:ws --outfile=dist/app.js --log-level=warning
 
