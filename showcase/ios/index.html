@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Jarvis</title>
+<link rel="stylesheet" href="ios.css">
+</head>
+<body data-state="idle">
+<header class="top">
+  <h1>Jarvis</h1>
+  <!-- In a call the screen is only what Jarvis is doing; what was said is a tap away. -->
+  <button class="quiet" id="history" type="button" hidden>History</button>
+  <button class="quiet" id="open-settings" type="button">Settings</button>
+</header>
+
+<!-- What Jarvis is doing right now, the loudest thing on the screen: this is a conversation, not a list of messages. -->
+<!-- In a call: Jarvis herself, the globe of the desktop, moving with what she hears and says. -->
+<canvas class="avatar" id="avatar" aria-hidden="true"></canvas>
+<p class="status" id="status" role="status" aria-live="polite">Ready</p>
+<!-- In a call: how long you have been talking. -->
+<p class="clock" id="clock" aria-hidden="true"></p>
+
+<!-- What was said, for when you want to read it back: yours dim, the latest of Jarvis's bright. -->
+<main class="log" id="log">
+  <p class="hint" id="hint">Tap the call button and just speak. Jarvis answers out loud and keeps listening. Talk over her to cut in.</p>
+</main>
+
+<!-- A tool call the agent may not make without a yes. -->
+<section class="ask" id="ask" hidden>
+  <p id="ask-text"></p>
+  <div class="row">
+    <button class="pill go" id="ask-yes" type="button">Allow</button>
+    <button class="pill" id="ask-no" type="button">Don't allow</button>
+  </div>
+</section>
+
+<footer class="dock">
+  <!-- The words as the phone hears them. -->
+  <p class="hearing" id="hearing" aria-hidden="true"></p>
+  <!-- One bar with everything inside it: write and the arrow sends; with nothing written, the handset calls. -->
+  <form class="type" id="type">
+    <input id="typed" type="text" placeholder="Message" aria-label="Type a message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send">
+    <!-- In a call the bar is her voice: the handset slides to the left and this is her voice: a line, and what she says spreading from its middle. -->
+    <canvas class="eq" id="eq" aria-hidden="true"></canvas>
+    <button class="send" type="submit">Send</button>
+    <button class="mic" id="mic" type="button">Talk</button>
+  </form>
+</footer>
+
+<section class="sheet" id="settings" hidden aria-label="Settings">
+  <form id="settings-form">
+    <header class="top">
+      <h2>Settings</h2>
+      <button class="quiet" id="close-settings" type="button">Close</button>
+    </header>
+    <p class="note">Jarvis talks to your agent on Claude Managed Agents. The quick way: in Jarvis on your computer, open Settings, Agents, Cloud agent and choose Connect an iPhone. Then scan the code it shows.</p>
+    <button class="pill go wide" id="s-scan" type="button">Scan from your computer</button>
+    <label class="paste">No camera? Copy the code as text there and paste it here
+      <span class="row">
+        <input id="s-code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="jarvis-cloud:…">
+        <button class="quiet" id="s-paste" type="button">Use it</button>
+      </span>
+    </label>
+    <details>
+      <summary>Type them instead</summary>
+      <p class="note">Copy these from the Claude Console (platform.claude.com).</p>
+      <label>Anthropic API key
+        <input id="s-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="sk-ant-…">
+        <small id="s-key-note">Kept in this iPhone's Keychain. It's never shown again.</small>
+      </label>
+      <label>Agent id
+        <input id="s-agent" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="agent_…">
+      </label>
+      <label>Environment id
+        <input id="s-environment" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="env_…">
+      </label>
+      <label>Vault ids (optional)
+        <input id="s-vaults" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="vlt_…, vlt_…">
+      </label>
+      <label>Spend cap per conversation, in US dollars (optional)
+        <input id="s-cap" type="text" inputmode="decimal" autocomplete="off" placeholder="5">
+      </label>
+    </details>
+    <label>Your name (optional)
+      <input id="s-name" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="Ana">
+      <small>So she and your agent know who is talking.</small>
+    </label>
+    <label>Language you speak (optional)
+      <input id="s-locale" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="es-ES">
+      <small>Leave empty to use this iPhone's language.</small>
+    </label>
+    <p class="result" id="s-result" role="status" aria-live="polite"></p>
+    <div class="row">
+      <button class="pill go" id="s-save" type="submit">Save</button>
+      <button class="pill" id="s-new" type="button">Start a new conversation</button>
+    </div>
+  </form>
+</section>
+<script src="jarvis/core.js"></script>
+<script src="jarvis/jarvis.js"></script>
+<script src="jarvis/10-dither.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

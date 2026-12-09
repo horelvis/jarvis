@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "The one page: Tauri's basics and the voice plugin (listen, speak, save the key).",
+  "windows": ["main"],
+  "permissions": ["core:default", "voice:default"]
+}

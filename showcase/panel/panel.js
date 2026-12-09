@@ -1058,10 +1058,31 @@
   };
   // A cloud agent (Claude Managed Agents, sidecar managedagents.mjs): the agent, environment and vaults made in the
   // Claude Console, an Anthropic API key and a spend cap per task. The sidecar checks them with Anthropic before saving;
-  // the key goes to the Keychain and never comes back here (only whether one is saved).
+  // the key goes to the Keychain and never comes back here as text (only whether one is saved, and, when asked for
+  // with Connect an iPhone, inside the QR picture of the setup code).
   const CLOUD = 'cloud-agent';
+  // Connect an iPhone: the sidecar's QR picture of the setup code (kind 'cloudlink'), shown for half a minute.
+  let cloudLinkTimer = 0;
+  // ui.cloudFor: who the code is for, while Connect an iPhone is open (a name and their vault ids, both optional).
+  function hideCloudLink() { clearTimeout(cloudLinkTimer); if (ui.cloudLink || ui.cloudFor) { ui.cloudLink = ui.cloudFor = null; render(); } }
+  function askCloudLink(copy = false) { send({ type: 'panel_cloudlink', name: ui.cloudFor?.name.trim() ?? '', vaults: ui.cloudFor?.vaults.trim() ?? '', ...(copy ? { copy: true } : {}) }); }
+  function showCloudLink(image) {
+    if (typeof image !== 'string' || !image.startsWith('data:image/svg+xml;base64,')) return;
+    if (!ui.cloudFor) return; // cancelled while it was being made: shown now, its Copy as text would be of another code
+    clearTimeout(cloudLinkTimer);
+    ui.cloudLink = image;
+    cloudLinkTimer = setTimeout(hideCloudLink, 30000);
+    render();
+    document.querySelector('.cloudlink')?.scrollIntoView({ block: 'nearest' }); // all of it in view, without scrolling by hand
+  }
   function cloudGroup() {
     const c = state.cloudAgent ?? {}, open = ui.key === CLOUD, ready = !!(c.key && c.agent && c.environment);
+    // The code on show is of the settings as they were: gone once they're being changed or the key is removed.
+    if ((ui.cloudLink || ui.cloudFor) && (open || !ready)) { clearTimeout(cloudLinkTimer); ui.cloudLink = ui.cloudFor = null; }
+    const who = ui.cloudFor;
+    const whoField = (id, prop, label, placeholder, max) => el('span', { className: 'px field' }, el('input', {
+      id, value: who[prop], 'aria-label': label, placeholder, type: 'text', autocomplete: 'off', spellcheck: false, maxLength: max,
+      on: { input: (e) => { who[prop] = e.target.value; }, keydown: (e) => { if (e.key === 'Enter') askCloudLink(); else if (e.key === 'Escape') { e.stopPropagation(); hideCloudLink(); } } } }));
     if (!open) ui.cloud = null;
     else if (!ui.cloud) ui.cloud = { key: '', agent: c.agent ?? '', environment: c.environment ?? '', vaults: (c.vaults ?? []).join(', '), cap: c.cap != null ? String(c.cap) : '' };
     const f = ui.cloud;
@@ -1082,6 +1103,21 @@
         el('span', { className: 'row-btns' },
           link(open ? 'Cancel' : ready ? 'Change' : 'Set up', () => toggleKey(CLOUD), { k: `addkey:${CLOUD}`, aria: open ? 'Cancel the cloud agent setup' : 'Set up the cloud agent' }),
           c.key && !open ? armed('Remove key', 'Confirm', 'cloudkey_remove', 'cloudkey_remove', 'Remove the cloud agent’s API key') : null)),
+      // On a line of its own: the row has no room for a third action beside the agent's name.
+      ready && !open && !who ? link('Connect an iPhone', () => { ui.cloudFor = { name: '', vaults: '' }; render(); $(`${CLOUD}-for-name`)?.focus(); }, { k: 'cloudlink', aria: 'Make a code for Jarvis on an iPhone to scan' }) : null,
+      // Whose iPhone: empty for your own. Someone else gets the same agent with their own vaults (their accounts), never yours.
+      ready && !open && who && !ui.cloudLink ? el('div', { className: 'cloudlink' },
+        el('small', { textContent: 'Your own iPhone: leave both empty. For someone else at home: their name and the vault with their accounts, so the agent uses theirs and not yours.' }),
+        el('div', { className: 'keyform' }, whoField(`${CLOUD}-for-name`, 'name', 'Their name', 'Name (optional)', 40), whoField(`${CLOUD}-for-vaults`, 'vaults', 'Their vault ids, separated by commas', 'vlt_… (optional)', 1000)),
+        el('span', { className: 'row-btns' },
+          link('Show code', () => askCloudLink(), { k: 'cloudlink-show', aria: 'Show the setup code for the iPhone to scan' }),
+          link('Cancel', hideCloudLink, { k: 'cloudlink', aria: 'Cancel connecting an iPhone' }))) : null,
+      ready && !open && ui.cloudLink ? el('div', { className: 'cloudlink' },
+        el('img', { src: ui.cloudLink, alt: 'A QR code with the cloud agent’s settings', width: 200, height: 200 }),
+        el('small', { textContent: `${who?.name.trim() ? `For ${who.name.trim()}. ` : ''}In Jarvis on the iPhone: Settings, then Scan from your computer. This code holds your API key, so don’t share a picture of it. It hides itself in 30 seconds.` }),
+        el('span', { className: 'row-btns' },
+          link('Copy as text', () => askCloudLink(true), { k: 'cloudlink-copy', aria: 'Copy the setup code as text' }),
+          link('Hide code', hideCloudLink, { k: 'cloudlink', aria: 'Hide the setup code' }))) : null,
       open ? el('div', { className: 'addserver', 'data-anim': `key-${CLOUD}` },
         el('div', { className: 'keyform' }, field(`${CLOUD}-key`, 'key', 'Anthropic API key', { type: 'password', placeholder: c.key ? 'API key (saved: type a new one to replace it)' : 'Anthropic API key', max: 300 })),
         el('div', { className: 'keyform' }, field(`${CLOUD}-agent`, 'agent', 'Agent id', { placeholder: 'agent_…', max: 100 }), field(`${CLOUD}-env`, 'environment', 'Environment id', { placeholder: 'env_…', max: 100 })),
@@ -1126,10 +1162,13 @@
         state.actions ? null : el('div', { className: 'setting' },
           el('span', {}, t('Agents need Allow file edits & commands'), el('small', { className: 'wrap', textContent: t('Without it only cloud and container agents can start.') })),
           link(t('Open General'), () => show('general'), { k: 'agents-general', aria: t('Open the General page to allow file edits and commands') })),
-        el('div', { className: 'group paged' }, box),
+        // The list is not alone on this page: two more sections follow it, so the page scrolls (`scrolls`) instead of
+        // squeezing the list into the room left, and New agent stays right under the list.
+        el('div', { className: 'group paged scrolls' }, box),
+        foot(btn(t('New agent'), () => act('askagent', true), { k: 'askagent' }), nav),
         cloudGroup(),
         containerGroup()],
-      foot: foot(btn(t('New agent'), () => act('askagent', true), { k: 'askagent' }), nav),
+      foot: null,
     };
   }
   // What I may do, and when I start.
@@ -1349,9 +1388,10 @@
     const pane = $(`pane-${tab}`);
     const same = render.tab === tab; render.tab = tab;
     const before = new Set([...pane.querySelectorAll('[data-anim]')].filter(shown).map((n) => n.dataset.anim));
-    // A page with a list fits it to the room left and pages it; any other page scrolls.
+    // A page with a list fits it to the room left and pages it; any other page scrolls, and so does one whose list
+    // has sections after it (`scrolls`).
     const draw = () => { pane.replaceChildren(...PANES[tab]().flat().filter(Boolean));
-    pane.classList.toggle('paged', !!pane.querySelector('.pagebox')); keepGone(); };
+    pane.classList.toggle('paged', !!pane.querySelector('.pagebox') && !pane.querySelector('.scrolls')); keepGone(); };
     draw();
     // Lists show as many rows as fit: drawn once to measure, again if a different number fits.
     if (fit()) draw();
@@ -1538,7 +1578,10 @@
     render(null, true);
   };
   window.__panelShut = () => {
-    disarm(); ui.key = null; unarmQuit();
+    // A form left open closes with the panel, except the cloud agent's: its ids are copied from the Claude Console
+    // one at a time, and each trip to the browser closes the panel. It stays as typed until saved or cancelled.
+    disarm(); if (ui.key !== CLOUD) ui.key = null; unarmQuit();
+    clearTimeout(cloudLinkTimer); ui.cloudLink = ui.cloudFor = null; // a closed panel doesn't keep the setup code
     body.classList.remove('opening');
     if (REDUCED.matches) { body.classList.add('shut'); return; }
     body.classList.add('shutting');
@@ -1562,6 +1605,8 @@
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
     }
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
+    else if (m.kind === 'cloudlink') showCloudLink(m.image);
+    else if (m.kind === 'cloudsaved') { if (ui.key === CLOUD) closeKey(); } // the cloud agent's form, once its save worked
     else if (m.kind === 'brain') onBrain(m);
     else if (m.kind === 'agent_report') { ui.report = { id: String(m.id), text: String(m.text ?? '') }; render(`agent:report:${m.id}`); }
     else if (m.kind === 'copied' && m.which === 'problem') note(m.ok ? t('Copied the error details. Paste them into your report.') : t("Couldn't copy the error details. Try Save diagnostics."), !m.ok);

@@ -58,6 +58,8 @@ import { pickNotch } from './notch.mjs';
 import { DEFAULT_VOICE, FISH_CHOICES } from './fish.mjs';
 import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
 import { checkCloud, cloudSettings } from './managedagents.mjs';
+import { linkFor, linkText } from './cloudlink.mjs';
+import { qrImage } from './cloudqr.mjs';
 import { createContainerHost, dockerCli, dockerProblem } from './containerrun.mjs';
 import { createModelProxy } from './modelproxy.mjs';
 import { createSecrets, retryLoad, runInput } from './secrets.mjs';
@@ -313,6 +315,27 @@ async function cloudAgentSave(m) {
   config.cloudAgent = { agent: s.agent, environment: s.environment, vaults: s.vaults, cap: s.cap };
   saveConfig(); menu();
   panelNote(`Saved. The cloud agent “${r.name}” is ready: ask me to send a cloud agent.`);
+  if (panelOpen) send({ type: 'panel', msg: { kind: 'cloudsaved' } });
+}
+// The panel's Connect an iPhone: the saved cloud agent as a setup code (cloudlink.mjs) for Jarvis on iOS. The code holds
+// the API key, so it never goes to the page as text: the panel gets a QR picture, and Copy as text (for the iOS
+// simulator, which has no camera) is done from here. Nothing about it is logged, and the copy stays on the clipboard
+// until something else is copied.
+async function cloudLink(m) {
+  if (!panelOpen) return; // only the open panel asks for it
+  const s = await cloudNow();
+  if (s.error) return panelNote(`Can't connect an iPhone yet: ${s.error}.`, true);
+  // The key for live voice goes along when one is saved, so the phone can talk without anything typed on it.
+  const xai = await auth.resolveApiKey('xai').then((c) => c?.accessToken || null).catch(() => null);
+  // Made for someone else in the house (a name, their vaults): the same agent and keys with their accounts, not yours.
+  const person = linkFor(m.name, m.vaults);
+  if (person?.error) return panelNote(`${person.error}.`, true);
+  const text = linkText(s, { xai, person });
+  if (m.copy === true) {
+    const ok = await copyText(text, shellCall).catch(() => false);
+    return panelNote(ok ? 'Copied the setup code. It holds your API keys: paste it only into Jarvis on your iPhone.' : "Couldn't copy the setup code.", !ok);
+  }
+  if (panelOpen) send({ type: 'panel', msg: { kind: 'cloudlink', image: qrImage(text) } });
 }
 // Container agents (containerrun.mjs): a Claude subscription token (`claude setup-token`) in the secret store, read
 // only once one was saved; the model proxy (127.0.0.1, a fresh key each start) and the Docker side made on first use.
@@ -3245,6 +3268,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   else if (m.type === 'panel_cloudagent') cloudAgentSave(m).catch((e) => { console.error('cloud agent', e); panelNote(`Couldn't save the cloud agent: ${e.message}`, true); });
+  else if (m.type === 'panel_cloudlink') cloudLink(m).catch((e) => { console.error('cloud link', e.message); panelNote(`Couldn't make the setup code: ${e.message}`, true); });
   else if (m.type === 'panel_containerkey') containerKeySave(m).catch((e) => { console.error('container key', e); panelNote(`Couldn't save the token: ${e.message}`, true); });
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
   else if (m.type === 'ui_ready') {

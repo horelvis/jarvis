@@ -1,6 +1,17 @@
 {
   "updates": [
     {
+      "version": "1.0.1",
+      "date": "2026-12-09",
+      "items": [
+        { "kind": "new", "title": "Connect an iPhone", "text": "Show a code for Jarvis on iPhone to scan: your cloud agent and voice, with no typing." },
+        { "kind": "new", "title": "A code for each person", "text": "Make an iPhone code for someone at home, with their own vaults instead of yours." },
+        { "kind": "improved", "title": "The iPhone code hides itself", "text": "The code hides after 30 seconds, and it never goes into a log." },
+        { "kind": "fixed", "title": "The Agents page scrolls", "text": "The Agents page scrolls again, with New agent right under the list." },
+        { "kind": "fixed", "title": "The cloud agent form", "text": "It keeps what you typed when the panel closes, and closes when you save." }
+      ]
+    },
+    {
       "version": "1.0.0",
       "date": "2026-12-05",
       "items": [

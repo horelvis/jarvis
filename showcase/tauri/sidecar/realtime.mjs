@@ -18,7 +18,9 @@
 //   response.done with status cancelled      → toolCancel for that reply's calls instead
 //   error event                              → logged only (the call goes on); a close is what ends a call
 // Not done yet: resuming a dropped call (the protocol's conversation_id, kept 30 minutes); a drop ends the call.
-import { reasonFor, val } from './live.mjs';
+// Nothing from Node here but the default socket (loaded only when used): the phone's page bundles this file
+// and brings its own.
+import { reasonFor, val } from './livecore.mjs';
 
 // The real socket, loaded only when a call is made.
 export const wsConnect = async (url, { headers }) => {
@@ -37,10 +39,13 @@ const parseArgs = (s) => {
 /**
  * card: the provider card (url, defaultModel, defaultVoice, inRate, outRate, label). key, systemInstruction and tools
  * may be values or functions (read on connect). tools come already in the protocol's flat shape (declarationsFor).
- * languageHint: an optional BCP-47 tag for the transcription of what they say. log: optional, for the server's
+ * languageHint: an optional BCP-47 tag for the transcription of what they say. reasoning: 'none' turns off the
+ * model's thinking before it answers (docs.x.ai speech-to-speech: on, 'high', unless said), for a quicker reply; left
+ * out, the provider's own default stands. silenceMs: how long a pause ends their turn (the OpenAI Realtime field
+ * silence_duration_ms; xAI's reference doesn't list it, so it may be ignored); left out, the provider decides. log: optional, for the server's
  * non-fatal error events.
  */
-export function createRealtimeLive({ emit, key, card, model = card.defaultModel, voice = card.defaultVoice, systemInstruction = '', tools, languageHint, connect = wsConnect, log = () => {} }) {
+export function createRealtimeLive({ emit, key, card, model = card.defaultModel, voice = card.defaultVoice, systemInstruction = '', tools, languageHint, reasoning = null, silenceMs = null, connect = wsConnect, log = () => {} }) {
   let socket = null, gen = 0, stopped = true, configured = false;
   let turn = 0, heard = '', said = '', saidDone = false;
   let resp = null, audioOut = false, audioEnded = false, spoke = false;
@@ -78,7 +83,8 @@ export function createRealtimeLive({ emit, key, card, model = card.defaultModel,
       session: {
         instructions: val(systemInstruction) ?? '',
         voice,
-        turn_detection: { type: 'server_vad' },
+        ...(reasoning ? { reasoning: { effort: reasoning } } : {}),
+        turn_detection: { type: 'server_vad', ...(silenceMs ? { silence_duration_ms: silenceMs } : {}) },
         audio: {
           input: { format: { type: 'audio/pcm', rate: card.inRate }, transcription },
           output: { format: { type: 'audio/pcm', rate: card.outRate } },

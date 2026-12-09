@@ -1,0 +1,80 @@
+// The parts of the iOS page that don't touch the screen (tested in sidecar/test/iosapp.test.mjs).
+
+/** A reply as it should be read aloud: the words, without Markdown marks, code blocks or web addresses. */
+export function speakable(text) {
+  const lines = String(text ?? '')
+    .replace(/```[\s\S]*?(```|$)/g, '\n')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/([^\s/)]+)[^\s)]*/g, '$1')
+    .split('\n')
+    .map((line) => line.replace(/^\s*(?:#{1,6}|[-*+•]|\d+[.)])\s+/, '').replace(/[*_`~]+/g, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  // A heading or a list item ends without a full stop: give the voice its pause.
+  return lines.map((line, i) => (i < lines.length - 1 && !/[.!?:;,…]$/.test(line) ? `${line}.` : line)).join(' ');
+}
+
+/** Reading a reply aloud while it is still being written. The agent's words come as previews (delta), then as the
+ *  message that stands (text); each call gives back the sentences that are ready to be spoken, each exactly once.
+ *  shown(id) is the message so far, for the screen; reset() starts a new turn. */
+export function speaker() {
+  const MIN = 16; // shorter than this waits for the next sentence: "Yes." alone makes a clipped utterance
+  let msgs = new Map(); // id → { seen: the preview so far, said: how many of its characters were handed out }
+  const of = (id) => { if (!msgs.has(id)) msgs.set(id, { seen: '', said: 0 }); return msgs.get(id); };
+  // The whole sentences in `text` from `from` on: up to the last sentence end that leaves a long enough piece.
+  const ready = (m, text, all) => {
+    const rest = text.slice(m.said);
+    let cut = all ? rest.length : 0;
+    if (!all) for (const hit of rest.matchAll(/[.!?…]+["')\]]*\s+|\n+/g)) { if (hit.index + hit[0].length >= MIN) cut = hit.index + hit[0].length; }
+    const piece = rest.slice(0, cut).trim();
+    m.said += cut;
+    return piece ? [piece] : [];
+  };
+  return {
+    delta(id, piece) { const m = of(id); m.seen += piece; return ready(m, m.seen, false); },
+    text(id, whole) {
+      const m = of(id);
+      // The preview is a beginning of the message. If it isn't (it shouldn't happen), the message is said only when
+      // nothing of the preview was.
+      if (!whole.startsWith(m.seen.slice(0, m.said))) { const fresh = m.said === 0; m.seen = whole; m.said = whole.length; return fresh && whole.trim() ? [whole.trim()] : []; }
+      m.seen = whole;
+      return ready(m, whole, true);
+    },
+    shown: (id) => msgs.get(id)?.seen ?? '',
+    reset() { msgs = new Map(); },
+  };
+}
+
+/**
+ * Her voice as a wave that moves: levels come in as she speaks (push), and at any moment marks(now, width) says where
+ * each one is drawn. A mark is the loudest level of `every` ms; it enters at the right edge and travels left at
+ * `speed` pixels a second, growing to its height over `grow` ms so it doesn't pop in. Nothing said is nothing
+ * drawn: the line through the middle is the caller's.
+ *   push(v, now)  v from 0 to 1; out of range is held to it
+ *   marks(now, width) → [{ x, h }] with x from the left edge and h from 0 to 1, oldest first; old ones are dropped
+ *   reset()
+ */
+export function wave({ every = 90, speed = 46, grow = 160 } = {}) {
+  let kept = [], loudest = 0, since = null;
+  return {
+    push(v, now) {
+      v = Math.max(0, Math.min(1, Number(v) || 0));
+      since ??= now;
+      loudest = Math.max(loudest, v);
+      if (now - since < every) return;
+      if (loudest > 0) kept.push({ t: now, v: Math.sqrt(loudest) }); // the root lifts quiet speech, which is most of it
+      loudest = 0; since = now;
+    },
+    marks(now, width) {
+      kept = kept.filter((m) => (now - m.t) * speed / 1000 <= width);
+      return kept.map((m) => ({ x: width - (now - m.t) * speed / 1000, h: m.v * Math.min(1, (now - m.t) / grow) }));
+    },
+    reset() { kept = []; loudest = 0; since = null; },
+  };
+}
+
+/** How long a call has lasted, for the screen: 0:07, 12:40, 1:02:05. */
+export function callClock(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000)), two = (n) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}

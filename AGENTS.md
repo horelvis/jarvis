@@ -16,6 +16,31 @@ region (the page reports its click areas, `host.js` → `set_hit_rects`) instead
 screenshots, copying, Open at Login and AppImage-only updates live there. Debug aids: `JARVIS_TRACE=1` prints the
 overlay's click areas, and in debug builds `JARVIS_TEST_AUDIO=<wav>` stands in for the microphone.
 
+iOS (first version) is its own small app, not the desktop shell: `showcase/tauri/ios`. One page (`showcase/ios`)
+where you talk to your Claude Managed Agent, the same one the desktop's cloud agents use: Apple's speech recognition
+hears you, `sidecar/cloudchat.mjs` holds the conversation (one session, a turn per thing said; it and `cloudcore.mjs`
+must stay free of Node built-ins, they are bundled into the page) and Apple's voice reads the reply. It is a
+conversation, not a chat: one tap on Talk, then the phone decides when you have finished (a pause), speaks the reply
+sentence by sentence as it streams (`speaker()` in `showcase/ios/logic.mjs`), listens again, and goes quiet when you
+talk over it (the plugin's `listen` with `auto` and `barge`; none of that Swift has tests, try it on a phone). Speech and the
+Keychain are the Swift plugin `ios/plugin-voice`. The page reaches the internet only through `http_fetch`
+(`ios/src-tauri/src/http.rs`): the Anthropic API and nothing else, signed in Rust with the key from the Keychain, which
+the page can save but never read. With an xAI key saved, Talk is a live call instead (`showcase/ios/live.mjs`): speech
+to speech with Grok Voice over the desktop's own adapter (`sidecar/realtime.mjs`, with `livecore.mjs` and
+`livecards.mjs`, all three free of Node built-ins too). The page speaks the protocol; the plugin's `LiveCall.swift`
+carries it: a socket only to the addresses in `LIVE` (`plugin-voice/src/lib.rs`), signed in Rust, the microphone straight
+into it and her voice out of the speaker. The card's `search` lists the tools the provider runs by itself (web and X
+search); the call asks for them and has nothing to answer. With the agent set up, the call also offers her `ask_agent`
+(`showcase/ios/app.mjs`): she hands your agent a task through the same conversation, one at a time, and says its
+answer; a request still waiting when the call ends is dropped. While a call fills the screen, Jarvis herself is drawn
+in the middle (`showcase/ios/avatar.mjs`, the desktop's globe from `showcase/jarvis`, which `ios/build.sh` copies in). No sidecar, overlay or hands there. Nobody types the settings on the
+phone: the desktop panel's Connect an iPhone (Agents, Cloud agent) shows them as a QR code for the phone to scan
+(`sidecar/cloudlink.mjs` is the code's format, shared by both; `cloudqr.mjs` draws it). That code holds the API key (and the xAI key, when one is saved):
+the sidecar hands the panel only the picture, does Copy as text itself, and never logs it. A code can be made for
+someone else in the house (a name and their vault ids, `linkFor` in `cloudlink.mjs`): the same agent and keys, with
+their vaults instead of yours, never both, and the name is told to her and to the agent when a conversation begins.
+That keeps accounts apart by configuration, not by security: every phone holds the same API key.
+
 ## Commands
 
 ```sh
@@ -24,7 +49,15 @@ npm test                                # sidecar tests (reply stream, storage, 
 npm run build                           # bundle the sidecar into dist/
 cd .. && ./build.sh dev                 # web files + sidecar + debug `cargo build`
 ./build.sh                              # release bundle for this OS (signs on macOS if a Developer ID is in the keychain)
+cd ios && ./build.sh dev                # iOS: the page, then run on a simulator or a plugged-in iPhone
+(cd ios/src-tauri && cargo test)        # iOS: what http.rs lets through (runs on a Mac)
 ```
+
+iOS builds need a Mac with Xcode and an iOS simulator runtime, `brew install xcodegen cocoapods` and
+`rustup target add aarch64-apple-ios aarch64-apple-ios-sim`. `ios/build.sh init` writes the Xcode project
+(`src-tauri/gen/apple`, not committed); a real iPhone needs `APPLE_DEVELOPMENT_TEAM`. The page's own logic is tested
+with the sidecar's suite (`test/iosapp.test.mjs`, `test/cloudchat.test.mjs`, and `test/iospage.test.mjs`, which runs
+the whole page against a fake Tauri and a fake API).
 
 There is no linter configured yet.
 

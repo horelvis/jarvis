@@ -1,0 +1,3 @@
+[default]
+description = "Everything the Jarvis iOS page needs: listening, speaking, saving (never reading) its keys, scanning a setup code, and a live voice call"
+permissions = ["allow-watch", "allow-authorize", "allow-listen", "allow-stop-listening", "allow-speak", "allow-hush", "allow-secret-set", "allow-secret-has", "allow-scan", "allow-live-open", "allow-live-send", "allow-live-mic", "allow-live-play", "allow-live-ring", "allow-live-flush", "allow-live-close"]

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Jarvis listens while you hold the talk button, to hear what you say.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Jarvis turns what you say into text to send it to your agent.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Jarvis scans the setup code your computer shows, so you don't have to type your settings.</string>
+</dict>
+</plist>

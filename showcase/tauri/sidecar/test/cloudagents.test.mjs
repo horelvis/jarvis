@@ -307,7 +307,13 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   assert.match(panel, /send\(\{ type: 'panel_cloudagent', key: f\.key\.trim\(\), agent: f\.agent\.trim\(\), environment: f\.environment\.trim\(\), vaults: f\.vaults\.trim\(\), cap: f\.cap\.trim\(\) \}\)/);
   assert.match(panel, /type: 'password'/);
   assert.match(panel, /cloudGroup\(\)/);
+  // Its ids are copied one at a time from the Console, and the panel closes each time it loses focus: the form and
+  // what's typed in it must still be there when the panel comes back.
+  assert.match(panel, /__panelShut = \(\) => \{\n(?:\s*\/\/.*\n)*\s*disarm\(\); if \(ui\.key !== CLOUD\) ui\.key = null;/, 'closing the panel keeps the cloud agent form open');
   assert.match(rust, /"panel_cloudagent"/);
+  // Saved: the sidecar says so and the form closes (it no longer closes with the panel), showing the row again.
+  assert.match(side, /panelNote\(`Saved\. The cloud agent[^\n]*\n\s*if \(panelOpen\) send\(\{ type: 'panel', msg: \{ kind: 'cloudsaved' \} \}\);/, 'a save that worked is announced');
+  assert.match(panel, /m\.kind === 'cloudsaved'\) \{ if \(ui\.key === CLOUD\) closeKey\(\); \}/, 'and closes the form');
 }
 
 // ---------- regressions found by the verifier ----------

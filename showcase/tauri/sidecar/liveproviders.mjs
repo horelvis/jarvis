@@ -7,6 +7,7 @@
 //   images      whether a picture (a screen area, a screenshot) can go into the call
 //   localCutIn  whether Jarvis's own level-based cut-in and echo gating run (livecall.mjs CUT_IN). Grok decides turns
 //               and interruptions with its own server voice detection, so it doesn't.
+import { GROK_CARD } from './livecards.mjs';
 import { GEMINI_DEFAULT_VOICE, GEMINI_VOICES } from './gemini.mjs';
 import { liveDeclarations } from './livebrain.mjs';
 import { DEFAULT_LIVE_MODEL } from './voicemode.mjs';
@@ -18,16 +19,7 @@ export const LIVE_PROVIDERS = {
     defaultModel: DEFAULT_LIVE_MODEL, voices: GEMINI_VOICES.map((v) => v.id), defaultVoice: GEMINI_DEFAULT_VOICE,
     images: true, localCutIn: true,
   },
-  // docs.x.ai: model-capabilities/audio/speech-to-speech and voice-realtime.ws.json (checked 2026-11-30).
-  grok: {
-    id: 'grok', label: 'Grok Voice', adapter: 'realtime', keyFrom: 'xai',
-    url: 'wss://api.x.ai/v1/realtime', defaultModel: 'grok-voice-3.0',
-    // GET /v1/tts/voices' documented list; custom voice ids also work there.
-    voices: ['eve', 'ara', 'leo', 'rex', 'sal', 'atlas', 'naksh', 'castor', 'lumen', 'sirius', 'ursa', 'celeste', 'cosmo', 'rigel',
-      'altair', 'carina', 'helios', 'helix', 'iris', 'kepler', 'luna', 'lux', 'orion', 'perseus', 'zagan', 'zenith'],
-    defaultVoice: 'eve',
-    inRate: 16000, outRate: 24000, images: false, localCutIn: false,
-  },
+  grok: GROK_CARD,
 };
 
 /** The provider a config picks: Gemini unless another known one is set. */
