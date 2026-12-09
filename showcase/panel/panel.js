@@ -1162,10 +1162,13 @@
         state.actions ? null : el('div', { className: 'setting' },
           el('span', {}, t('Agents need Allow file edits & commands'), el('small', { className: 'wrap', textContent: t('Without it only cloud and container agents can start.') })),
           link(t('Open General'), () => show('general'), { k: 'agents-general', aria: t('Open the General page to allow file edits and commands') })),
-        el('div', { className: 'group paged' }, box),
+        // The list is not alone on this page: two more sections follow it, so the page scrolls (`scrolls`) instead of
+        // squeezing the list into the room left, and New agent stays right under the list.
+        el('div', { className: 'group paged scrolls' }, box),
+        foot(btn(t('New agent'), () => act('askagent', true), { k: 'askagent' }), nav),
         cloudGroup(),
         containerGroup()],
-      foot: foot(btn(t('New agent'), () => act('askagent', true), { k: 'askagent' }), nav),
+      foot: null,
     };
   }
   // What I may do, and when I start.
@@ -1385,9 +1388,10 @@
     const pane = $(`pane-${tab}`);
     const same = render.tab === tab; render.tab = tab;
     const before = new Set([...pane.querySelectorAll('[data-anim]')].filter(shown).map((n) => n.dataset.anim));
-    // A page with a list fits it to the room left and pages it; any other page scrolls.
+    // A page with a list fits it to the room left and pages it; any other page scrolls, and so does one whose list
+    // has sections after it (`scrolls`).
     const draw = () => { pane.replaceChildren(...PANES[tab]().flat().filter(Boolean));
-    pane.classList.toggle('paged', !!pane.querySelector('.pagebox')); keepGone(); };
+    pane.classList.toggle('paged', !!pane.querySelector('.pagebox') && !pane.querySelector('.scrolls')); keepGone(); };
     draw();
     // Lists show as many rows as fit: drawn once to measure, again if a different number fits.
     if (fit()) draw();
