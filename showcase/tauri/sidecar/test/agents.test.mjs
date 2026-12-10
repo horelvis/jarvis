@@ -306,8 +306,17 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   // Saves close together (asks and answers, longer and shorter records) never mix: the record stays whole JSON.
   for (let i = 0; i < 200; i++) { c.emit('message', { t: 'ask', id: 100 + i, question: `Step ${i}: ${'x'.repeat((i % 7) * 400)}?` }); mgr.answer(a.id, true); }
   // Read while the saves go on (a slow disk takes a while for 200): every read is whole, and the last save wins.
-  let whole;
-  await until(() => (whole = JSON.parse(fs.readFileSync(path.join(a.dir, '.agent.json'), 'utf8'))).state === 'working' && !fs.existsSync(path.join(a.dir, '.agent.json.tmp')), 20_000);
+  // Regression (CI): "working" holds from the first answer, so one look between two saves let the test go on while
+  // saves were still queued, and the next one's temporary file failed the check below. The saves are over when the
+  // record has stayed the same, with no temporary file, for several reads in a row (50 ms apart).
+  let whole, same = 0, last = '';
+  await until(() => {
+    const text = fs.readFileSync(path.join(a.dir, '.agent.json'), 'utf8');
+    whole = JSON.parse(text);
+    same = text === last && !fs.existsSync(path.join(a.dir, '.agent.json.tmp')) ? same + 1 : 0;
+    last = text;
+    return whole.state === 'working' && same >= 6;
+  }, 20_000);
   assert.equal(whole.state, 'working', 'the last save wins');
   assert.ok(!fs.existsSync(path.join(a.dir, '.agent.json.tmp')), 'no temporary file is left behind');
   // Finishing: the result, history.md and index.md.
