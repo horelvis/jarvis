@@ -181,7 +181,7 @@ const collect = (child) => { const got = []; child.on('message', (m) => got.push
   const child = cloudRun({ settings, dir: tmp('401'), text: 'x', client: c, timers: false, finish: () => ({}) });
   const got = collect(child);
   await until(() => child.closed);
-  assert.deepEqual(got.at(-1), { t: 'end', ok: false, error: 'The Anthropic API key was refused (check it in Settings → Agents → Cloud agent)' });
+  assert.deepEqual(got.at(-1), { t: 'end', ok: false, error: 'The Anthropic API key was refused (check it in Settings → Model → Cloud & Docker)' });
 
   const c2 = fakeClient({ onSend: (events, cl) => { if (events[0].type === 'user.message') cl.push({ id: 'bu', type: 'user.message', content: events[0].content }, { id: 'b0', type: 'agent.custom_tool_use', name: 'lint' }, { id: 'b1', type: 'session.status_idle', stop_reason: { type: 'budget_reached' } }); } });
   const child2 = cloudRun({ settings, dir: tmp('cap'), text: 'x', client: c2, timers: false, finish: () => ({}) });
@@ -230,8 +230,8 @@ assert.equal(steersAfterTurn('cloud'), true, 'a message to a working cloud agent
   assert.match(client.sent.at(-1).content[0].text, /And tomorrow\?/);
 
   // Not set up: a plain reason, no agent.
-  cloudCfg = { error: 'no cloud agent id is set (Settings → Agents → Cloud agent)' };
-  await assert.rejects(mgr.start({ type: 'cloud', title: 'X', brief: 'y' }), /Can't start a cloud agent: no cloud agent id is set \(Settings → Agents → Cloud agent\)/);
+  cloudCfg = { error: 'no cloud agent id is set (Settings → Model → Cloud & Docker)' };
+  await assert.rejects(mgr.start({ type: 'cloud', title: 'X', brief: 'y' }), /Can't start a cloud agent: no cloud agent id is set \(Settings → Model → Cloud & Docker\)/);
   cloudCfg = settings;
 
   // Jarvis closes while one works: the session keeps going, the record stays working with its session.

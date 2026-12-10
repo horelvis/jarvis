@@ -128,15 +128,18 @@ assert.ok($('[data-k="agent:folder:a1b"]') && $('[data-k="agent:report:a1b"]') &
 assert.ok(!$('[data-k="agent:stop:a1b"]'), 'no Stop on a finished one');
 assert.ok($('[data-k="agent:stop:a2c"]'), 'Stop on a working one');
 assert.ok(!$('[data-k="agent:remove:a2c"]'), 'no Remove while it works');
-// Regression: the list was fitted to the room left above the cloud and container sections, which left it no height
-// and the page no scroll. The page scrolls, with New agent right under the list and before the cloud agent.
-assert.ok(!pane().classList.contains('paged'), 'the Agents page scrolls instead of fitting the list');
-{
-  const nodes = [...pane().querySelectorAll('.pagebox, [data-k="askagent"], h2')]; // in page order
-  const list = nodes.findIndex((n) => n.classList.contains('pagebox')), add = nodes.findIndex((n) => n.dataset.k === 'askagent');
-  const cloud = nodes.findIndex((n) => n.textContent === 'Cloud agent');
-  assert.ok(list >= 0 && add === list + 1 && cloud > add, 'New agent follows the list, before the cloud agent');
-}
+// The Agents tab is the list alone, fitted to the page; New agent and a link to where the cloud agent and container
+// agents are set up (Model, Cloud & Docker) sit in its footer.
+assert.ok(pane().classList.contains('paged'), 'the list fills the page, a page at a time');
+assert.ok(!/Cloud agent|Container agents/.test(pane().textContent), 'their setup is not on this page');
+assert.ok($('.pfoot [data-k="askagent"]') && $('.pfoot [data-k="agents-runners"]'), 'New agent and the link in the footer');
+click('[data-k="agents-runners"]');
+await tick(5);
+assert.equal($('#tab-runners')?.getAttribute('aria-selected'), 'true', 'the link opens Model on Cloud & Docker');
+assert.match($('#pane-model').textContent, /Cloud agent/);
+assert.match($('#pane-model').textContent, /Container agents/);
+click('.navi[data-page="abilities"]');
+await tick(5);
 // Allow file edits & commands is off in the preview: the notice, with a link to General.
 assert.match(txt, /Agents need Allow file edits & commands/);
 click('[data-k="agents-general"]');

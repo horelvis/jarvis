@@ -1,7 +1,8 @@
 // The panel's words go through t(), so they show in the interface language. i18n.test.mjs checks that every t()
 // string has a translation; this checks the other half, that the panel's own words are t() strings at all. The panel
 // is drawn with a t() that marks what it translates (⟦…⟧), and the places that once showed English in Spanish are
-// read for unmarked words: the Agents tab (the cloud and container agents, Connect an iPhone and the setup form),
+// read for unmarked words: the Agents tab, Model's Cloud & Docker (the cloud and container agents, Connect an iPhone and
+// the setup form),
 // the agents' state, the size choices, and the hybrid jobs and the crew's hints.
 // Run: npm test
 import assert from 'node:assert/strict';
@@ -31,20 +32,25 @@ function unmarked(root, data = []) {
 const pane = (page) => p.$(`#pane-${page}`);
 const open = async (page) => { p.click(p.$(`.navi[data-page="${page}"]`)); await tick(5); };
 
-// The Agents tab: the list of agents (their titles and the crew names are theirs), the cloud agent and container agents.
+// The Agents tab: the list of agents (their titles and the crew names are theirs) and its footer.
 const AGENT_DATA = ['Tidy Downloads', 'Flights to Tokyo', 'Pitch slides', 'Woof page', 'Scout', 'Writer'];
 assert.deepEqual(unmarked(pane('abilities'), AGENT_DATA), [], 'the Agents tab is all in the interface language');
 assert.match(pane('abilities').textContent, /⟦Waiting for your yes⟧/, "an agent's state too");
-assert.match(pane('abilities').textContent, /⟦Up to \$5 per task\.⟧/, 'and the spend cap, with its amount');
+// Model, Cloud & Docker: the cloud agent and container agents.
+p.click(p.$('[data-k="agents-runners"]')); await tick(5);
+assert.ok(p.$('#tab-runners'), 'Model is open on Cloud & Docker');
+assert.deepEqual(unmarked(pane('model')), [], 'the cloud and container agents are all in the interface language');
+assert.match(pane('model').textContent, /⟦Up to \$5 per task\.⟧/, 'and the spend cap, with its amount');
 // Connect an iPhone's form.
 p.click(p.$('[data-k="cloudlink"]')); await tick(5);
 assert.ok(p.$('#cloud-agent-for-name'), 'the form is open');
-assert.deepEqual(unmarked(pane('abilities'), AGENT_DATA), [], 'and so is the form for whose iPhone it is');
+assert.deepEqual(unmarked(pane('model')), [], 'and so is the form for whose iPhone it is');
 p.click(p.$('[data-k="cloudlink"]')); await tick(5); // Cancel
 // The cloud agent's setup form (the ids' own placeholders, agent_… and env_…, are not words).
 p.click(p.$('[data-k="addkey:cloud-agent"]')); await tick(5);
 assert.ok(p.$('#cloud-agent-agent'), 'the setup form is open');
-assert.deepEqual(unmarked(pane('abilities'), [...AGENT_DATA, 'agent_…', 'env_…']), [], 'and the setup form');
+assert.deepEqual(unmarked(pane('model'), ['agent_…', 'env_…']), [], 'and the setup form');
+p.click(p.$('[data-k="addkey:cloud-agent"]')); await tick(5); // Cancel
 
 // Appearance: the sizes (the sidecar names them in English).
 await open('appearance');

@@ -646,13 +646,15 @@
           : addKey(p)),
       p.method === 'key' || p.key ? keyForm(p.id, p.label, (key, kind) => send({ type: 'panel_key', provider: p.id, kind, key }), p.kinds) : null)),
     { label: t('Accounts'), pin: accounts.findIndex((p) => p.id === ui.key) });
-    // Tabs, so each part fits the window: the model you talk to, hybrid models, subagents, backups and the accounts. The
-    // middle three need a signed-in account; with none, the page opens on Accounts.
+    // Tabs, so each part fits the window: the model you talk to, hybrid models, subagents, backups, the accounts, and
+    // where background agents can run besides this Mac (the cloud agent and container agents, each with its own key or
+    // token). The middle three need a signed-in account; with none, the page opens on Accounts.
     const hybrid = hybridGroup(), crew = subagentGroup(), backups = fallbackGroup();
-    const tabs = [['default', t('Default')], hybrid ? ['hybrid', t('Hybrid')] : null, crew ? ['crew', t('Subagents')] : null, backups ? ['backups', t('Backups')] : null, ['accounts', t('Accounts')]].filter(Boolean);
+    const tabs = [['default', t('Default')], hybrid ? ['hybrid', t('Hybrid')] : null, crew ? ['crew', t('Subagents')] : null, backups ? ['backups', t('Backups')] : null, ['accounts', t('Accounts')], ['runners', t('Cloud & Docker')]].filter(Boolean);
     const tb = pageTab('model', tabs, on.length ? 'default' : 'accounts');
     const head = el('div', { className: 'mhead' }, tabRow(t('Model'), 'model-panel', tabs, tb, (id) => { ui.tabs.model = id; }));
     if (tb === 'accounts') return [head, tabPanel('model-panel', tb, el('div', { className: 'group paged' }, el('div', { className: 'ghead' }, el('p', { textContent: t('Sign in to use their models.') })), box)), foot(null, nav)];
+    if (tb === 'runners') return [head, tabPanel('model-panel', tb, cloudGroup(), containerGroup())];
     return [head, tabPanel('model-panel', tb, ...(tb === 'hybrid' ? [hybrid] : tb === 'crew' ? [crew] : tb === 'backups' ? [backups] : [group(null, t('Which AI answers you.'), null,
       select ?? el('p', { className: 'empty', textContent: t('Sign in on the Accounts tab first.') }),
       effortRow('default', model, true),
@@ -1166,13 +1168,10 @@
         state.actions ? null : el('div', { className: 'setting' },
           el('span', {}, t('Agents need Allow file edits & commands'), el('small', { className: 'wrap', textContent: t('Without it only cloud and container agents can start.') })),
           link(t('Open General'), () => show('general'), { k: 'agents-general', aria: t('Open the General page to allow file edits and commands') })),
-        // The list is not alone on this page: two more sections follow it, so the page scrolls (`scrolls`) instead of
-        // squeezing the list into the room left, and New agent stays right under the list.
-        el('div', { className: 'group paged scrolls' }, box),
-        foot(btn(t('New agent'), () => act('askagent', true), { k: 'askagent' }), nav),
-        cloudGroup(),
-        containerGroup()],
-      foot: null,
+        el('div', { className: 'group paged' }, box)],
+      // The cloud agent and container agents are set up on Model, Cloud & Docker: the link goes there.
+      foot: foot(el('span', { className: 'row-btns' }, btn(t('New agent'), () => act('askagent', true), { k: 'askagent' }),
+        link(t('Cloud & Docker'), () => { ui.tabs.model = 'runners'; show('model'); }, { k: 'agents-runners', aria: t('Set up the cloud agent and container agents, on the Model page') })), nav),
     };
   }
   // What I may do, and when I start.
@@ -1392,10 +1391,9 @@
     const pane = $(`pane-${tab}`);
     const same = render.tab === tab; render.tab = tab;
     const before = new Set([...pane.querySelectorAll('[data-anim]')].filter(shown).map((n) => n.dataset.anim));
-    // A page with a list fits it to the room left and pages it; any other page scrolls, and so does one whose list
-    // has sections after it (`scrolls`).
+    // A page with a list fits it to the room left and pages it; any other page scrolls.
     const draw = () => { pane.replaceChildren(...PANES[tab]().flat().filter(Boolean));
-    pane.classList.toggle('paged', !!pane.querySelector('.pagebox') && !pane.querySelector('.scrolls')); keepGone(); };
+    pane.classList.toggle('paged', !!pane.querySelector('.pagebox')); keepGone(); };
     draw();
     // Lists show as many rows as fit: drawn once to measure, again if a different number fits.
     if (fit()) draw();
@@ -1732,7 +1730,7 @@
     // ?v=0.1.36&from=0.1.35: What's new as it looks just after updating from one version to the other.
     if (q.get('v')) s.version = q.get('v');
     if (q.get('from')) s.whatsNewFrom = q.get('from');
-    if (q.get('tab')) setTimeout(() => { if (q.get('mtab')) ui.mtab = q.get('mtab'); if (q.get('atab')) ui.tabs.abilities = q.get('atab'); show(q.get('tab')); }, 0);
+    if (q.get('tab')) setTimeout(() => { if (q.get('mtab')) ui.mtab = q.get('mtab'); if (q.get('atab')) ui.tabs.abilities = q.get('atab'); if (q.get('modeltab')) ui.tabs.model = q.get('modeltab'); show(q.get('tab')); }, 0);
     setTimeout(() => window.__panel({ kind: 'state', state: s }), 0);
     return async (cmd, args) => {
       if (cmd === 'pick_folder') return '/Users/you/Documents/Notes';

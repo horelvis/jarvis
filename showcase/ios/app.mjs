@@ -383,7 +383,7 @@ $('settings-form').addEventListener('submit', (e) => {
   e.preventDefault();
   return apply(Object.fromEntries(FIELDS.map((f) => [f, $(`s-${f}`).value.trim()])), $('s-key').value.trim());
 });
-// The quick way: the setup code your computer shows (Settings → Agents → Cloud agent → Connect an iPhone), scanned
+// The quick way: the setup code your computer shows (Settings → Model → Cloud & Docker → Connect an iPhone), scanned
 // with the camera or pasted. It fills the form and saves it; the language stays as it is. The name is the code's
 // too: one made for nobody in particular clears it.
 async function useCode(text) {

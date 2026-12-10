@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { openPanel } from './panelharness.mjs';
 
-// The panel's Connect an iPhone (Agents, Cloud agent): it asks whose iPhone first, and the sidecar gets what was typed.
+// The panel's Connect an iPhone (Model, Cloud & Docker, Cloud agent): it asks whose iPhone first, and the sidecar gets what was typed.
 const ready = (s) => ({ ...s, cloudAgent: { key: true, agent: 'agent_1', environment: 'env_1', vaults: ['vlt_me'], cap: null } });
 const QR = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"/>')}`;
-const p = await openPanel({ search: '?tab=agents', state: ready });
+const p = await openPanel({ search: '?tab=model&modeltab=runners', state: ready });
 p.w.window.HTMLElement.prototype.scrollIntoView = () => {}; // the harness's DOM has none
 const button = (text) => p.$$('button, a').find((n) => n.textContent === text);
 const type = (id, value) => { const input = p.$(`#${id}`); input.value = value; input.dispatchEvent(new p.page.Event('input')); };

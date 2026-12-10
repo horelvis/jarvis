@@ -30,9 +30,9 @@ export function cloudSettings(s = {}, apiKey = '') {
   const agent = String(s.agent ?? '').trim(), environment = String(s.environment ?? '').trim();
   const vaults = (Array.isArray(s.vaults) ? s.vaults : String(s.vaults ?? '').split(/[\s,]+/)).map((v) => String(v).trim()).filter(Boolean);
   const cap = parseCap(s.cap);
-  if (!apiKey) return { error: 'no Anthropic API key is saved for cloud agents (Settings → Agents → Cloud agent)' };
-  if (!/^agent_[A-Za-z0-9]+$/.test(agent)) return { error: 'no cloud agent id is set (Settings → Agents → Cloud agent)' };
-  if (!/^env_[A-Za-z0-9]+$/.test(environment)) return { error: 'no environment id is set for the cloud agent (Settings → Agents → Cloud agent)' };
+  if (!apiKey) return { error: 'no Anthropic API key is saved for cloud agents (Settings → Model → Cloud & Docker)' };
+  if (!/^agent_[A-Za-z0-9]+$/.test(agent)) return { error: 'no cloud agent id is set (Settings → Model → Cloud & Docker)' };
+  if (!/^env_[A-Za-z0-9]+$/.test(environment)) return { error: 'no environment id is set for the cloud agent (Settings → Model → Cloud & Docker)' };
   const bad = vaults.find((v) => !/^vlt_[A-Za-z0-9]+$/.test(v));
   if (bad) return { error: `"${bad}" isn't a vault id (they start with vlt_)` };
   if (cap.error) return { error: cap.error };

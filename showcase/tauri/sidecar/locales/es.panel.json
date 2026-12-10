@@ -513,5 +513,7 @@
   "Working": "Trabajando",
   "Waiting for your yes": "Esperando tu sí",
   "Failed": "Falló",
-  "Stopped": "Detenido"
+  "Stopped": "Detenido",
+  "Cloud & Docker": "Nube y Docker",
+  "Set up the cloud agent and container agents, on the Model page": "Configurar el agente en la nube y los agentes en contenedor, en la página Modelo"
 }
