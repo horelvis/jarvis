@@ -1,0 +1,23 @@
+{
+  "version": "1.0.4",
+  "notes": "Jarvis 1.0.4",
+  "pub_date": "2026-12-10T14:19:05.424Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRSXhVZzFxT3h6RXYwNCtOZGlvK2ZqR1VyeEo0RG8wV0xvY0JEdzZyOFdMRGVOTTdBejgrRmdmOUlFWENzMGhCWkQ4WkVwS3FGZFV0WEt3MEI2TmZVN0c3eC9RUWNNOEFvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTEyMjc4CWZpbGU6SmFydmlzLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjAuNApSZ3dIUDhTNy9VOWJQaWFaOXhxTUxKdTlILytWY2l4Yk5JYzZoVXlvQnpoZWN4QjhPUkZLVjBtRTBhSnlmbTBGSDFacVlvT0Jpam9qWUhuMks2Q1hBUT09Cg==",
+      "url": "https://api.github.com/repos/horelvis/jarvis/releases/assets/860711328"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRSXhVZzFxT3h6RW4xWnR2UjcrSG9JeEpqdys1U1hZQWx5c2lvVzVWSW5zd1UxU0p6dVNGUXltVTVEeVRjUFljNzkzejlEZTAyVGFoNUdaeW15aVFFNW5tTnpFelcwVHcwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTExNzM5CWZpbGU6SmFydmlzLmFwcC50YXIuZ3oJdmVyc2lvbjoxLjAuNApOMXFyVFNXellIMTRWbG1iTmNHbDk0RDNuV0dPamExN1B2Wjk3M2dwOXZVOWhUZDlPejIvT2Vkc3BhK3RiZHNSald2aG9UZ2hPSTVIS2hiWXhDV3hEQT09Cg==",
+      "url": "https://api.github.com/repos/horelvis/jarvis/releases/assets/860674911"
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRSXhVZzFxT3h6RW14L0p5Y1F3QUJ4cnJYTlo4NE5rUTV5Tjhwa3dBT3loZXRmRXltdEZXai81K1JESktOREhJVk1yNGRXOHMvNmVGengwM1FsYWRZVDZ5Q0xoV01TWGd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTExNzU3CWZpbGU6SmFydmlzXzEuMC40X3g2NC1zZXR1cC5leGUJdmVyc2lvbjoxLjAuNApiYzYwSFQ4cVloT1ViekovanZWNGZSa1VaVDJJRmtMR2lUUUhZZ0NwdGorbFI3cnJNeS92Wlo1MjdTVUFVVWt4S3lUTUNsbzNuRWUvL0kzME9uM1VCdz09Cg==",
+      "url": "https://api.github.com/repos/horelvis/jarvis/releases/assets/860677307"
+    },
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRSXhVZzFxT3h6RWlvTlpHWDZIUkJFeTRlamQrVmJvTHRLWi9PTjQ0T09laU9QVnBZTWFuK0QwQU84aUY5Y2R3SUtFbHVLOUF5Z240WDJZQXRRRFZ4WTgvcDNaOGtabGdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2OTExMzQ0CWZpbGU6SmFydmlzXzEuMC40X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MS4wLjQKcFNCdURjWEJrMW5mVDFsakVhbC92OWtCNDREUVZ2c3Y1c3RhNmtCVFdzQ0JaM0thVFRzUDhZck9FN0paUlcwUmEzaVBMZW5yM2dFUGxzbWpXMHdVQkE9PQo=",
+      "url": "https://api.github.com/repos/horelvis/jarvis/releases/assets/860648407"
+    }
+  }
+}
