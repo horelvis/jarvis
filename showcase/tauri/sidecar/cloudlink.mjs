@@ -57,7 +57,7 @@ const secret = (v) => typeof v === 'string' && /^[\x21-\x7e]{20,300}$/.test(v);
  *  settings keep them (text), xai '' when the code has no xAI key and name '' when it is nobody's in particular, or { ok: false, error }. Everything in it is checked: a QR code can come from anyone. */
 export function readLink(text) {
   text = String(text ?? '').trim();
-  if (!text.startsWith(PREFIX) || text.length > MAX) return { ok: false, error: "That isn't a Jarvis setup code. On your computer: Settings → Agents → Cloud agent → Connect an iPhone." };
+  if (!text.startsWith(PREFIX) || text.length > MAX) return { ok: false, error: "That isn't a Jarvis setup code. On your computer: Settings → Model → Cloud & Docker → Connect an iPhone." };
   const rest = text.slice(PREFIX.length), colon = rest.indexOf(':');
   if (rest.slice(0, colon) !== '1') return { ok: false, error: 'This setup code is from a newer version of Jarvis. Update Jarvis on this iPhone.' };
   let o;

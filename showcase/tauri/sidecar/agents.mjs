@@ -357,7 +357,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     let md, cs = null;
     if (type === 'cloud') {
       // Its model, tools and connections are the cloud agent's own (set in the Console); here only its settings.
-      cs = (await config.cloud?.()) ?? { error: 'cloud agents are not set up (Settings → Agents → Cloud agent)' };
+      cs = (await config.cloud?.()) ?? { error: 'cloud agents are not set up (Settings → Model → Cloud & Docker)' };
       if (cs.error) throw new Error(`Can't start a cloud agent: ${cs.error}. Tell ${userName}.`);
       if (Array.isArray(inputs) && inputs.length) throw new Error("A cloud agent can't take files from this Mac: it works in the cloud. Put what it needs in the brief, or use another type.");
       md = { provider: 'anthropic', model: cs.agent, route: 'cloud' };

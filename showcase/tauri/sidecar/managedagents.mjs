@@ -141,7 +141,7 @@ export function cloudRun(opts) {
         try { stream?.controller?.abort(); } catch {}
         if (closed) return;
         const status = e?.status;
-        if (status === 401 || status === 403) return fail('The Anthropic API key was refused (check it in Settings → Agents → Cloud agent)');
+        if (status === 401 || status === 403) return fail('The Anthropic API key was refused (check it in Settings → Model → Cloud & Docker)');
         if (status === 404) return fail('The cloud session is gone');
         // The task itself was refused (a bad request): no use sending it again.
         if (kickoff && status >= 400 && status < 500 && status !== 408 && status !== 429) return fail(`The cloud agent refused the task: ${short(e?.message ?? e, 100)}`);
@@ -165,7 +165,7 @@ export function cloudRun(opts) {
       await follow(message);
     } catch (e) {
       const status = e?.status;
-      fail(status === 401 || status === 403 ? 'The Anthropic API key was refused (check it in Settings → Agents → Cloud agent)'
+      fail(status === 401 || status === 403 ? 'The Anthropic API key was refused (check it in Settings → Model → Cloud & Docker)'
         : status === 404 ? 'The cloud agent or environment in Settings wasn\'t found'
         : `Couldn't reach the cloud agent: ${short(e?.message ?? e, 100)}`);
     }

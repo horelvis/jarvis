@@ -180,6 +180,7 @@ html.glass .frame { background: radial-gradient(140% 70% at 20% 0%, rgba(255, 25
   min-height: 44px; margin-top: calc(var(--step) - var(--group)); border-top: 1px solid var(--line);
 }
 .pfoot-l { min-width: 0; display: flex; align-items: center; }
+.pfoot-l .row-btns { align-items: center; gap: 14px; } /* Agents: New agent, then the link to where the others are set up */
 .pager { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
 .pnum { min-width: 4.5em; text-align: center; font-size: var(--t-small); line-height: 1.25; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 /* Memory: its two lists as tabs, with Get to know me at the end of the same row. */
