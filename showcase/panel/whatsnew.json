@@ -1,6 +1,13 @@
 {
   "updates": [
     {
+      "version": "1.0.2",
+      "date": "2026-12-10",
+      "items": [
+        { "kind": "fixed", "title": "The panel in Spanish", "text": "The Agents tab, sizes, hybrid jobs and routines now show in your language." }
+      ]
+    },
+    {
       "version": "1.0.1",
       "date": "2026-12-09",
       "items": [
