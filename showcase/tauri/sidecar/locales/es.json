@@ -64,5 +64,13 @@
   "Microphone off": "Micrófono apagado",
   "Turn Microphone Off": "Apagar el micrófono",
   "Turn Microphone On": "Encender el micrófono",
-  "My microphone is off. Turn it back on from the Jarvis menu or the panel.": "Tengo el micrófono apagado. Vuelve a encenderlo desde el menú de Jarvis o el panel."
+  "My microphone is off. Turn it back on from the Jarvis menu or the panel.": "Tengo el micrófono apagado. Vuelve a encenderlo desde el menú de Jarvis o el panel.",
+  "Didn't run: {error}": "No se ejecutó: {error}",
+  "Running now": "Ejecutándose ahora",
+  "Last: {outcome}": "Última: {outcome}",
+  "Last run failed: {reason}": "La última ejecución falló: {reason}",
+  "Last run failed": "La última ejecución falló",
+  "Last ran {when}": "Última ejecución: {when}",
+  "Paused": "En pausa",
+  "No next run": "Sin próxima ejecución"
 }
