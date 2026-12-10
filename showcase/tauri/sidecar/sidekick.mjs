@@ -3119,6 +3119,7 @@ function setUiLang(v) {
   if (!UI_LANGS.some(([x]) => x === v)) return;
   config.uiLang = v; saveConfig(); logLine('ui_lang', { set: v, now: uiLang() });
   broadcastLang(); menu();
+  panel(); // the lines written here (a routine's last run) follow the new language too
   obState(); // the guide, if it is open, shows the choice
 }
 
@@ -3442,9 +3443,10 @@ async function runJob(j, { now = false } = {}) {
 // A row on the Abilities page's Routines tab: when it runs next, how often, and how its last run went.
 function jobRow(j) {
   const a = j.lastAgentId ? agents.get(j.lastAgentId) : null;
-  const last = !j.lastRunAt ? '' : j.lastError ? `Didn't run: ${j.lastError}` : a?.state === 'working' || a?.state === 'waiting' ? 'Running now'
-    : a?.result?.outcome ? `Last: ${a.result.outcome}` : a?.state === 'failed' ? `Last run failed${a.reason ? `: ${a.reason}` : ''}` : `Last ran ${fmtWhen(j.lastRunAt)}`;
-  return { id: j.id, title: j.title, paused: !!j.paused, next: j.paused ? 'Paused' : j.due != null ? fmtWhen(j.due) : 'No next run', repeat: j.repeat ? repeatLabel(j.repeat) : '', last, bad: !!j.lastError || a?.state === 'failed' };
+  // In the interface language; what came back from the run (its outcome, the reason it failed) stays as it was written.
+  const last = !j.lastRunAt ? '' : j.lastError ? t("Didn't run: {error}", { error: j.lastError }) : a?.state === 'working' || a?.state === 'waiting' ? t('Running now')
+    : a?.result?.outcome ? t('Last: {outcome}', { outcome: a.result.outcome }) : a?.state === 'failed' ? (a.reason ? t('Last run failed: {reason}', { reason: a.reason }) : t('Last run failed')) : t('Last ran {when}', { when: fmtWhen(j.lastRunAt) });
+  return { id: j.id, title: j.title, paused: !!j.paused, next: j.paused ? t('Paused') : j.due != null ? fmtWhen(j.due) : t('No next run'), repeat: j.repeat ? repeatLabel(j.repeat) : '', last, bad: !!j.lastError || a?.state === 'failed' };
 }
 async function jobTick() {
   if (onboarding) return;

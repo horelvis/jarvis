@@ -674,10 +674,14 @@
         modelSelect(t('Set all jobs to'), 'heavyall', '', t('Choose…'), (sel) => { if (sel.value) { act(`heavyall:${sel.value}`); sel.value = ''; } })) : null,
       on ? h.jobs.map((j) => el('div', { className: 'slot' },
         el('div', { className: 'setting' },
-          el('span', { id: `lbl-heavy-${j.kind}` }, j.label),
-          modelSelect(t('{job} model', { job: j.label }), `heavy_${j.kind}`, j.value, t('Default model'), (sel) => act(`heavy_${j.kind}:${sel.value}`))),
+          el('span', { id: `lbl-heavy-${j.kind}` }, jobName(j)),
+          modelSelect(t('{job} model', { job: jobName(j) }), `heavy_${j.kind}`, j.value, t('Default model'), (sel) => act(`heavy_${j.kind}:${sel.value}`))),
         j.value ? effortRow(j.kind, j.value) : null)) : null);
   }
+  // The kinds of job (sidecar route.mjs JOB_KINDS) and the crew's hints (subagents.mjs) arrive in English, named by
+  // id; these are the same words in the interface language, and anything new shows as it came.
+  const jobName = (j) => ({ computer: t('Computer use'), code: t('Coding and commands'), agents: t('Background agents'), draw: t('Drawing'), web: t('Web research') })[j.kind] ?? j.label;
+  const crewHint = (c) => ({ scout: t('Web research.'), builder: t('Code, pages and scripts.'), writer: t('Documents, slides and copy.'), reviewer: t('Checks work for mistakes.'), tidier: t('Sorts, renames and moves files.') })[c.id] ?? c.hint;
   // If a limit is reached: up to two backup models, tried in order when a model hits its limit. Shown once an account
   // is signed in. state.fallbacks.slots are the first and second backup ('' or 'provider:modelId').
   function fallbackGroup() {
@@ -729,7 +733,7 @@
       on ? el('p', { className: 'why wrap', textContent: sa.delegate === 'auto' ? t('I also hand off long jobs myself.') : t('Only when you ask for an agent.') }) : null,
       on ? sa.crew.map((c) => el('div', { className: 'slot' },
         el('div', { className: 'setting' },
-          el('span', { id: `lbl-crew-${c.id}` }, c.label, el('small', { className: 'wrap', textContent: c.via === 'hybrid' ? `${c.hint} ${t('Uses {model}.', { model: modelName(c.uses) })}` : c.hint })),
+          el('span', { id: `lbl-crew-${c.id}` }, c.label, el('small', { className: 'wrap', textContent: c.via === 'hybrid' ? `${crewHint(c)} ${t('Uses {model}.', { model: modelName(c.uses) })}` : crewHint(c) })),
           crewSelect(c, hybridOn ? t('Follow hybrid') : t('Off'), sa.codex)),
         c.value ? effortRow(`sub_${c.id}`, c.value) : null)) : null);
   }
@@ -774,7 +778,7 @@
     const head = el('div', { className: 'mhead' }, tabRow(t('Appearance'), 'look-panel', tabs, tb, (id) => { ui.tabs.appearance = id; }));
     return [head, tabPanel('look-panel', tb, tb === 'look'
       ? group(null, t('Each look has its own name and voice.'), null, lookTiles())
-      : group(null, t('How big I am on your screen.'), null, picks(t('Size'), state.sizes, state.size, (x) => act(`size:${x}`), 'size', sizeTips())))];
+      : group(null, t('How big I am on your screen.'), null, picks(t('Size'), state.sizes.map(([id, name]) => [id, ({ default: t('Default'), small: t('Small'), cursor: t('Cursor') })[id] ?? name]), state.size, (x) => act(`size:${x}`), 'size', sizeTips())))];
   }
   // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
   // them); hovering or focusing one makes it wave; picking it makes it cheer.
@@ -1096,33 +1100,33 @@
       send({ type: 'panel_cloudagent', key: f.key.trim(), agent: f.agent.trim(), environment: f.environment.trim(), vaults: f.vaults.trim(), cap: f.cap.trim() });
       f.key = '';
     };
-    return group('Cloud agent', 'Works in Anthropic’s cloud on an agent you made in the Claude Console, with its own tools and connections. It keeps going while this Mac is off.', null,
+    return group(t('Cloud agent'), t('Works in Anthropic’s cloud on an agent you made in the Claude Console, with its own tools and connections. It keeps going while this Mac is off.'), null,
       el('div', { className: 'setting' },
-        el('span', {}, ready ? `Set up: ${c.agent}` : 'Not set up',
-          el('small', { className: 'wrap', textContent: ready ? (c.cap ? `Up to $${c.cap} per task.` : 'No spend cap per task.') : 'Needs an Anthropic API key and the agent’s and environment’s ids.' })),
+        el('span', {}, ready ? t('Set up: {agent}', { agent: c.agent }) : t('Not set up'),
+          el('small', { className: 'wrap', textContent: ready ? (c.cap ? t('Up to ${cap} per task.', { cap: c.cap }) : t('No spend cap per task.')) : t('Needs an Anthropic API key and the agent’s and environment’s ids.') })),
         el('span', { className: 'row-btns' },
-          link(open ? 'Cancel' : ready ? 'Change' : 'Set up', () => toggleKey(CLOUD), { k: `addkey:${CLOUD}`, aria: open ? 'Cancel the cloud agent setup' : 'Set up the cloud agent' }),
-          c.key && !open ? armed('Remove key', 'Confirm', 'cloudkey_remove', 'cloudkey_remove', 'Remove the cloud agent’s API key') : null)),
+          link(open ? t('Cancel') : ready ? t('Change') : t('Set up'), () => toggleKey(CLOUD), { k: `addkey:${CLOUD}`, aria: open ? t('Cancel the cloud agent setup') : t('Set up the cloud agent') }),
+          c.key && !open ? armed(t('Remove key'), t('Confirm'), 'cloudkey_remove', 'cloudkey_remove', t('Remove the cloud agent’s API key')) : null)),
       // On a line of its own: the row has no room for a third action beside the agent's name.
-      ready && !open && !who ? link('Connect an iPhone', () => { ui.cloudFor = { name: '', vaults: '' }; render(); $(`${CLOUD}-for-name`)?.focus(); }, { k: 'cloudlink', aria: 'Make a code for Jarvis on an iPhone to scan' }) : null,
+      ready && !open && !who ? link(t('Connect an iPhone'), () => { ui.cloudFor = { name: '', vaults: '' }; render(); $(`${CLOUD}-for-name`)?.focus(); }, { k: 'cloudlink', aria: t('Make a code for Jarvis on an iPhone to scan') }) : null,
       // Whose iPhone: empty for your own. Someone else gets the same agent with their own vaults (their accounts), never yours.
       ready && !open && who && !ui.cloudLink ? el('div', { className: 'cloudlink' },
-        el('small', { textContent: 'Your own iPhone: leave both empty. For someone else at home: their name and the vault with their accounts, so the agent uses theirs and not yours.' }),
-        el('div', { className: 'keyform' }, whoField(`${CLOUD}-for-name`, 'name', 'Their name', 'Name (optional)', 40), whoField(`${CLOUD}-for-vaults`, 'vaults', 'Their vault ids, separated by commas', 'vlt_… (optional)', 1000)),
+        el('small', { textContent: t('Your own iPhone: leave both empty. For someone else at home: their name and the vault with their accounts, so the agent uses theirs and not yours.') }),
+        el('div', { className: 'keyform' }, whoField(`${CLOUD}-for-name`, 'name', t('Their name'), t('Name (optional)'), 40), whoField(`${CLOUD}-for-vaults`, 'vaults', t('Their vault ids, separated by commas'), t('vlt_… (optional)'), 1000)),
         el('span', { className: 'row-btns' },
-          link('Show code', () => askCloudLink(), { k: 'cloudlink-show', aria: 'Show the setup code for the iPhone to scan' }),
-          link('Cancel', hideCloudLink, { k: 'cloudlink', aria: 'Cancel connecting an iPhone' }))) : null,
+          link(t('Show code'), () => askCloudLink(), { k: 'cloudlink-show', aria: t('Show the setup code for the iPhone to scan') }),
+          link(t('Cancel'), hideCloudLink, { k: 'cloudlink', aria: t('Cancel connecting an iPhone') }))) : null,
       ready && !open && ui.cloudLink ? el('div', { className: 'cloudlink' },
-        el('img', { src: ui.cloudLink, alt: 'A QR code with the cloud agent’s settings', width: 200, height: 200 }),
-        el('small', { textContent: `${who?.name.trim() ? `For ${who.name.trim()}. ` : ''}In Jarvis on the iPhone: Settings, then Scan from your computer. This code holds your API key, so don’t share a picture of it. It hides itself in 30 seconds.` }),
+        el('img', { src: ui.cloudLink, alt: t('A QR code with the cloud agent’s settings'), width: 200, height: 200 }),
+        el('small', { textContent: `${who?.name.trim() ? `${t('For {name}.', { name: who.name.trim() })} ` : ''}${t('In Jarvis on the iPhone: Settings, then Scan from your computer. This code holds your API key, so don’t share a picture of it. It hides itself in 30 seconds.')}` }),
         el('span', { className: 'row-btns' },
-          link('Copy as text', () => askCloudLink(true), { k: 'cloudlink-copy', aria: 'Copy the setup code as text' }),
-          link('Hide code', hideCloudLink, { k: 'cloudlink', aria: 'Hide the setup code' }))) : null,
+          link(t('Copy as text'), () => askCloudLink(true), { k: 'cloudlink-copy', aria: t('Copy the setup code as text') }),
+          link(t('Hide code'), hideCloudLink, { k: 'cloudlink', aria: t('Hide the setup code') }))) : null,
       open ? el('div', { className: 'addserver', 'data-anim': `key-${CLOUD}` },
-        el('div', { className: 'keyform' }, field(`${CLOUD}-key`, 'key', 'Anthropic API key', { type: 'password', placeholder: c.key ? 'API key (saved: type a new one to replace it)' : 'Anthropic API key', max: 300 })),
-        el('div', { className: 'keyform' }, field(`${CLOUD}-agent`, 'agent', 'Agent id', { placeholder: 'agent_…', max: 100 }), field(`${CLOUD}-env`, 'environment', 'Environment id', { placeholder: 'env_…', max: 100 })),
-        el('div', { className: 'keyform' }, field(`${CLOUD}-vaults`, 'vaults', 'Vault ids, separated by commas', { placeholder: 'vlt_… (optional)', max: 1000 }), field(`${CLOUD}-cap`, 'cap', 'Spend cap per task, in US dollars', { placeholder: 'Cap per task, $ (optional)', max: 12 })),
-        el('div', { className: 'keyform' }, btn('Save', save, { k: `save:${CLOUD}` }))) : null);
+        el('div', { className: 'keyform' }, field(`${CLOUD}-key`, 'key', t('Anthropic API key'), { type: 'password', placeholder: c.key ? t('API key (saved: type a new one to replace it)') : t('Anthropic API key'), max: 300 })),
+        el('div', { className: 'keyform' }, field(`${CLOUD}-agent`, 'agent', t('Agent id'), { placeholder: 'agent_…', max: 100 }), field(`${CLOUD}-env`, 'environment', t('Environment id'), { placeholder: 'env_…', max: 100 })),
+        el('div', { className: 'keyform' }, field(`${CLOUD}-vaults`, 'vaults', t('Vault ids, separated by commas'), { placeholder: t('vlt_… (optional)'), max: 1000 }), field(`${CLOUD}-cap`, 'cap', t('Spend cap per task, in US dollars'), { placeholder: t('Cap per task, $ (optional)'), max: 12 })),
+        el('div', { className: 'keyform' }, btn(t('Save'), save, { k: `save:${CLOUD}` }))) : null);
   }
   // Container agents (sidecar containerrun.mjs): Claude Code with its own tools in a local Docker container. They need
   // Docker running and a Claude subscription token from `claude setup-token`, kept in the Keychain (only whether one is
@@ -1130,17 +1134,17 @@
   const CONTAINER = 'container-agent';
   function containerGroup() {
     const c = state.containerAgent ?? {}, open = ui.key === CONTAINER;
-    const input = el('input', { type: 'password', id: `key-${CONTAINER}`, autocomplete: 'off', spellcheck: false, placeholder: c.key ? 'Token (saved: paste a new one to replace it)' : 'sk-ant-oat01-…', 'aria-label': 'Claude token for container agents', maxLength: 400 });
+    const input = el('input', { type: 'password', id: `key-${CONTAINER}`, autocomplete: 'off', spellcheck: false, placeholder: c.key ? t('Token (saved: paste a new one to replace it)') : 'sk-ant-oat01-…', 'aria-label': t('Claude token for container agents'), maxLength: 400 });
     const save = () => { const v = input.value.trim(); if (!v) return input.focus(); send({ type: 'panel_containerkey', key: v }); input.value = ''; closeKey(); };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
-    return group('Container agents', 'Claude Code with its own tools in a Docker container on this Mac that sees only its folder and the public web. Needs Docker (Colima or Docker Desktop) running.', null,
+    return group(t('Container agents'), t('Claude Code with its own tools in a Docker container on this Mac that sees only its folder and the public web. Needs Docker (Colima or Docker Desktop) running.'), null,
       el('div', { className: 'setting' },
-        el('span', {}, c.key ? 'Token saved' : 'Not set up',
-          el('small', { className: 'wrap', textContent: c.key ? 'Uses your Claude subscription through this token.' : 'Run `claude setup-token` in a terminal and paste the token it prints.' })),
+        el('span', {}, c.key ? t('Token saved') : t('Not set up'),
+          el('small', { className: 'wrap', textContent: c.key ? t('Uses your Claude subscription through this token.') : t('Run `claude setup-token` in a terminal and paste the token it prints.') })),
         el('span', { className: 'row-btns' },
-          link(open ? 'Cancel' : c.key ? 'Change token' : 'Set up', () => toggleKey(CONTAINER), { k: `addkey:${CONTAINER}`, aria: open ? 'Cancel the container agents setup' : 'Set up container agents' }),
-          c.key && !open ? armed('Remove token', 'Confirm', 'containerkey_remove', 'containerkey_remove', 'Remove the container agents\u2019 token') : null)),
-      open ? el('div', { className: 'keyform', 'data-anim': `key-${CONTAINER}` }, el('span', { className: 'px field' }, input), btn('Save', save, { k: `save:${CONTAINER}` })) : null);
+          link(open ? t('Cancel') : c.key ? t('Change token') : t('Set up'), () => toggleKey(CONTAINER), { k: `addkey:${CONTAINER}`, aria: open ? t('Cancel the container agents setup') : t('Set up container agents') }),
+          c.key && !open ? armed(t('Remove token'), t('Confirm'), 'containerkey_remove', 'containerkey_remove', t('Remove the container agents’ token')) : null)),
+      open ? el('div', { className: 'keyform', 'data-anim': `key-${CONTAINER}` }, el('span', { className: 'px field' }, input), btn(t('Save'), save, { k: `save:${CONTAINER}` })) : null);
   }
   function agentsTab() {
     const list = state.agents ?? [];
@@ -1149,7 +1153,7 @@
       const open = ui.report?.id === a.id, rk = `agent:report:${a.id}`;
       return el('li', { className: `item mem${open ? ' open' : ''}` },
         el('span', { className: 'text', dir: 'auto', title: a.title }, a.title,
-          el('small', { className: a.state === 'failed' ? 'late' : '', textContent: [a.label, startedAt(a.started), a.sub].filter(Boolean).join(' · ') })),
+          el('small', { className: a.state === 'failed' ? 'late' : '', textContent: [({ working: t('Working'), waiting: t('Waiting for your yes'), done: t('Done'), failed: t('Failed'), stopped: t('Stopped') })[a.state] ?? a.label, startedAt(a.started), a.sub].filter(Boolean).join(' · ') })),
         el('span', { className: 'row-btns' },
           link(t('Open folder'), () => act(`agent:folder:${a.id}`, true), { k: `agent:folder:${a.id}`, aria: t('Open the folder of {name}', { name: a.title }) }),
           link(open ? t('Hide report') : t('Report'), () => { if (open) { ui.report = null; render(rk); } else act(rk); }, { k: rk, aria: open ? t('Hide the report of {name}', { name: a.title }) : t('Show the report of {name}', { name: a.title }) }),
