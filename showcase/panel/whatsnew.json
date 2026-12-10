@@ -1,6 +1,14 @@
 {
   "updates": [
     {
+      "version": "1.0.3",
+      "date": "2026-12-10",
+      "items": [
+        { "kind": "improved", "title": "Agents is a list", "text": "The Agents tab shows only your agents. Cloud and Docker setup moved to Model." },
+        { "kind": "fixed", "title": "Round corners", "text": "The panel's corners are round again on macOS 27, with no square edge behind them." }
+      ]
+    },
+    {
       "version": "1.0.2",
       "date": "2026-12-10",
       "items": [
@@ -516,13 +524,6 @@
       "items": [
         { "kind": "improved", "title": "Replies start sooner", "text": "I cut the wait before Roamies starts talking, and gave each voice more variety." },
         { "kind": "improved", "title": "Photo cards fit", "text": "Photo cards now size themselves to the picture." }
-      ]
-    },
-    {
-      "version": "0.1.22",
-      "date": "2026-11-08",
-      "items": [
-        { "kind": "fixed", "title": "Stop really stops", "text": "After you hit Stop, leftover tool labels no longer hang around." }
       ]
     }
   ]
