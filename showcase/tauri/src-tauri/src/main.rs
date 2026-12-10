@@ -803,6 +803,16 @@ fn add_liquid_glass(w: &WebviewWindow, radius: f64) {
         let nil: *mut AnyObject = std::ptr::null_mut();
         let _: () = msg_send![content, addSubview: glass, positioned: BELOW, relativeTo: nil];
         let _: () = msg_send![glass, release]; // the content view keeps it
+        // Regression (macOS 27): the glass ignored its corner radius and filled the whole square window, a dark tint
+        // and a rim showing past the frame's rounded corners. Everything in the window is cut to the corner instead,
+        // from the view that holds it, and the shadow is worked out again from that shape.
+        let _: () = msg_send![content, setWantsLayer: true];
+        let layer: *mut AnyObject = msg_send![content, layer];
+        if !layer.is_null() {
+            let _: () = msg_send![layer, setCornerRadius: radius];
+            let _: () = msg_send![layer, setMasksToBounds: true];
+        }
+        let _: () = msg_send![win, invalidateShadow];
     });
 }
 
