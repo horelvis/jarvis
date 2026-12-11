@@ -13,7 +13,7 @@ import { listTalks, readTalk, talkTitle } from '../tauri/sidecar/cloudtalks.mjs'
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
 import { avatar } from './avatar.mjs';
 import { liveCall } from './live.mjs';
-import { speakable, speaker, wave, callClock, device, areaOf } from './logic.mjs';
+import { speakable, speaker, wave, callClock, device, areaOf, SPEECH_LANGS } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -70,6 +70,8 @@ function line(kind, text) {
   return p;
 }
 const locale = () => store.get('locale') || navigator.language || null;
+// Two switches in Settings, both on until turned off: replies are read aloud, and she can be talked over.
+const aloud = () => store.get('speak') !== 'off', cutIn = () => store.get('barge') !== 'off';
 // Who this phone is for, told to her and to the agent when a conversation begins: '' when the settings name nobody.
 const person = () => personName(store.get('name')) || '';
 const who = () => (person() ? ` The user's name is ${person()}.` : '');
@@ -123,11 +125,11 @@ function answer(m) {
   for (const sentence of ready) say(sentence);
 }
 function say(text) {
-  const aloud = speakable(text);
-  if (!aloud) return;
+  const words = aloud() ? speakable(text) : ''; // text only: it is on the page, and that is all
+  if (!words) return;
   talking = true;
   if (state === 'thinking') setState('speaking');
-  voice('speak', { text: aloud, locale: locale() }).catch(() => { talking = false; settle(); });
+  voice('speak', { text: words, locale: locale() }).catch(() => { talking = false; settle(); });
 }
 // The answer is over, in the session and aloud: listen again in a conversation, else rest.
 function settle() {
@@ -420,7 +422,7 @@ async function hear() {
   catch (e) { live = false; line('error', String(e?.message ?? e)); setState('idle'); }
 }
 // While Jarvis thinks and talks, the phone listens for you talking over her.
-const overhear = () => voice('listen', { locale: locale(), auto: true, barge: true }).catch(() => {});
+const overhear = () => { if (cutIn()) voice('listen', { locale: locale(), auto: true, barge: true }).catch(() => {}); };
 
 $('mic').addEventListener('click', () => {
   if (call.on) return call.stop();
@@ -488,7 +490,23 @@ $('talks-new').addEventListener('click', () => { closeTalks(); forget(); $('log'
 
 // ---------- settings ----------
 function result(text, kind = '') { $('s-result').textContent = text; $('s-result').className = `result ${kind}`.trim(); }
+// The language is chosen from a list; one saved before there was a list (typed by hand) stays in it, to keep.
+const langs = new Set();
+function addLang(id, name) {
+  if (langs.has(id)) return;
+  langs.add(id);
+  const o = document.createElement('option');
+  o.value = id; o.textContent = name;
+  $('s-locale').append(o);
+}
+addLang('', "This device's language");
+for (const [id, name] of SPEECH_LANGS) addLang(id, name);
+// The two switches are this device's own and need no check: each is kept the moment it is flipped.
+$('s-speak').addEventListener('change', () => store.set('speak', $('s-speak').checked ? '' : 'off'));
+$('s-barge').addEventListener('change', () => store.set('barge', $('s-barge').checked ? '' : 'off'));
 function openSettings(note = '') {
+  addLang(store.get('locale'), store.get('locale'));
+  $('s-speak').checked = aloud(); $('s-barge').checked = cutIn();
   for (const f of FIELDS) $(`s-${f}`).value = store.get(f);
   $('s-key').value = '';
   $('s-key').placeholder = hasKey ? 'Saved (type a new one to replace it)' : 'sk-ant-…';

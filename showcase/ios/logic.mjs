@@ -100,3 +100,9 @@ export function areaOf(points, size) {
   const x = Math.max(0, Math.round(left) - room), y = Math.max(0, Math.round(top) - room);
   return { x, y, w: Math.min(W, Math.round(right) + room) - x, h: Math.min(H, Math.round(bottom) + room) - y };
 }
+
+/** The languages to speak in, as the desktop's Listening page lists them: [locale, its name]. */
+export const SPEECH_LANGS = [
+  ['en-US', 'English (US)'], ['ar-SA', 'Arabic'], ['he-IL', 'Hebrew'], ['es-ES', 'Spanish (Spain)'], ['fr-FR', 'French'], ['de-DE', 'German'],
+  ['it-IT', 'Italian'], ['pt-BR', 'Portuguese (Brazil)'], ['ja-JP', 'Japanese'], ['ko-KR', 'Korean'], ['zh-CN', 'Chinese (Mandarin)'], ['hi-IN', 'Hindi'],
+];

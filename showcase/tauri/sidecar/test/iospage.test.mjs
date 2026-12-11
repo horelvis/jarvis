@@ -616,5 +616,60 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   el('close-settings').listeners.click();
 }
 
+// ---------- speaking and listening: replies read aloud or not, talking over her or not, the language from a list ----------
+{
+  const spoken = () => api.voice.filter(([c]) => c === 'speak').length;
+  const barges = () => api.voice.filter(([c, a]) => c === 'listen' && a.barge).length;
+  if (state() !== 'idle/Talk') el('mic').listeners.click();
+  el('open-settings').listeners.click();
+  assert.equal(el('s-speak').checked, true, 'aloud unless turned off');
+  assert.equal(el('s-barge').checked, true, 'she can be talked over unless turned off');
+  // Text only: the reply is on the page and nothing is said; a switch is kept the moment it is flipped.
+  el('s-speak').checked = false; el('s-speak').listeners.change();
+  assert.equal(saved.get('jarvis.speak'), 'off');
+  el('close-settings').listeners.click();
+  let said = spoken();
+  api.onSend = answering('Read me. I am two sentences.');
+  type('Quietly, please');
+  assert.ok(await until(() => lines().at(-1) === 'jarvis: Read me. I am two sentences.'));
+  assert.ok(await until(() => state() === 'idle/Talk'), state());
+  assert.equal(spoken(), said, 'nothing read aloud');
+  el('open-settings').listeners.click();
+  assert.equal(el('s-speak').checked, false, 'as it was left');
+  el('s-speak').checked = true; el('s-speak').listeners.change();
+  assert.ok(!saved.get('jarvis.speak'), 'on again');
+  // Not to be talked over: while she answers, the microphone stays shut.
+  el('s-barge').checked = false; el('s-barge').listeners.change();
+  assert.equal(saved.get('jarvis.barge'), 'off');
+  el('close-settings').listeners.click();
+  const before = barges();
+  said = spoken();
+  api.onSend = answering('All of it, to the end.');
+  el('files').files = [new File(['x'], 'notes.txt', { type: 'text/plain' })]; // with a file waiting, Talk listens even with a call's key
+  el('files').listeners.change();
+  el('mic').listeners.click();
+  assert.ok(await until(() => state() === 'listening/Done'));
+  api.hear({ t: 'final', text: 'tell me all of it' });
+  assert.ok(await until(() => lines().at(-1) === 'jarvis: All of it, to the end.'));
+  assert.ok(await until(() => spoken() > said), 'read aloud again');
+  assert.equal(barges(), before, 'no ear open under her voice');
+  el('mic').listeners.click(); // quiet her
+  assert.equal(state(), 'idle/Talk');
+  el('open-settings').listeners.click();
+  el('s-barge').checked = true; el('s-barge').listeners.change();
+  // The language is chosen from a list; one typed before the list existed is still there to keep.
+  assert.ok(el('s-locale').children.length >= 12 && el('s-locale').children.some((o) => o.value === 'es-ES' && o.textContent === 'Spanish (Spain)'));
+  assert.equal(el('s-locale').children[0].value, '', "first: this device's own");
+  el('close-settings').listeners.click();
+  saved.set('jarvis.locale', 'es-MX');
+  el('open-settings').listeners.click();
+  assert.equal(el('s-locale').value, 'es-MX');
+  assert.equal(el('s-locale').children.filter((o) => o.value === 'es-MX').length, 1);
+  el('close-settings').listeners.click(); el('open-settings').listeners.click();
+  assert.equal(el('s-locale').children.filter((o) => o.value === 'es-MX').length, 1, 'added once');
+  saved.delete('jarvis.locale');
+  el('close-settings').listeners.click();
+}
+
 console.log('iospage: ok');
 process.exit(0);

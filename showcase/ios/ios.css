@@ -179,3 +179,7 @@ body[data-call="on"] #open-talks { display: none; }
 /* The agents or environments to choose from, under their fields. */
 .pick { margin-bottom: 16px; }
 .pick:empty { display: none; }
+/* Settings: the language list, and the two switches of this device. */
+.sheet select { display: block; width: 100%; height: 46px; margin-top: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font: inherit; font-size: 16px; }
+.sheet .switch { color: var(--ink); font-size: 15px; }
+.sheet .switch input { display: inline-block; width: 22px; height: 22px; margin: 0 10px 0 0; padding: 0; vertical-align: -5px; accent-color: var(--accent); }

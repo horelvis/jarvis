@@ -126,9 +126,15 @@
       <input id="s-name" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="Ana">
       <small>So she and your agent know who is talking.</small>
     </label>
-    <label>Language you speak (optional)
-      <input id="s-locale" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="es-ES">
-      <small>Leave empty to use this device's language.</small>
+    <label>Language you speak
+      <select id="s-locale"></select>
+    </label>
+    <!-- This device's own: each is kept as it is flipped, without Save. -->
+    <label class="switch"><input id="s-speak" type="checkbox" checked> Read replies aloud
+      <small>Off: her answers are only on the page.</small>
+    </label>
+    <label class="switch"><input id="s-barge" type="checkbox" checked> Let me talk over her
+      <small>Off: the microphone stays shut until she has finished.</small>
     </label>
     <p class="result" id="s-result" role="status" aria-live="polite"></p>
     <div class="row">
