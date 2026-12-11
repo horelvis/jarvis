@@ -11,6 +11,7 @@
   <h1>Jarvis</h1>
   <!-- In a call the screen is only what Jarvis is doing; what was said is a tap away. -->
   <button class="quiet" id="history" type="button" hidden>History</button>
+  <button class="quiet" id="open-talks" type="button">Conversations</button>
   <button class="quiet" id="open-settings" type="button">Settings</button>
 </header>
 
@@ -52,6 +53,19 @@
     <button class="mic" id="mic" type="button">Talk</button>
   </form>
 </footer>
+
+<!-- The agent's conversations: tap one to read it and go on with it. -->
+<section class="sheet" id="talks" hidden aria-label="Conversations">
+  <header class="top">
+    <h1>Conversations</h1>
+    <button class="quiet" id="talks-close" type="button">Close</button>
+  </header>
+  <div class="talks">
+    <button class="pill wide" id="talks-new" type="button">New conversation</button>
+    <p class="note" id="talks-note" role="status"></p>
+    <div id="talks-list"></div>
+  </div>
+</section>
 
 <!-- A waiting picture, opened: draw round the part to ask about. -->
 <section class="mark" id="mark" hidden aria-label="Mark an area">

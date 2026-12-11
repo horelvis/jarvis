@@ -6,9 +6,10 @@
 //   idle → listening (Talk) → thinking (you went quiet) → speaking → listening → …; the button ends it.
 // With a key for live voice saved (it comes in the setup code), Talk places a live call instead (live.mjs): speech
 // to speech with the voice provider, who decides the turns. The agent conversation stays for what is typed.
-import { checkCloud, cloudSettings, makeClient } from '../tauri/sidecar/cloudcore.mjs';
+import { checkCloud, cloudSettings, makeClient, short } from '../tauri/sidecar/cloudcore.mjs';
 import { attachmentKind, cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { personName, readLink } from '../tauri/sidecar/cloudlink.mjs';
+import { listTalks, readTalk, talkTitle } from '../tauri/sidecar/cloudtalks.mjs';
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
 import { avatar } from './avatar.mjs';
 import { liveCall } from './live.mjs';
@@ -99,7 +100,7 @@ function askAgent(request) {
     if (!call.on || mine !== calls) return { error: 'The call is over.' };
     line('tool', `Asking your agent: ${request}`);
     $('status').textContent = 'Asking agent'; // until the call's next change of state says otherwise
-    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: `Jarvis on ${DEVICE}`, system: VOICE + who(), on: onChat });
+    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: talkTitle(request, `Jarvis on ${DEVICE}`), system: VOICE + who(), on: onChat });
     const turn = chat, texts = handed = [];
     const result = await turn.say(request).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
     if (handed === texts) handed = null;
@@ -145,7 +146,8 @@ async function send(text, files = []) {
   setState('thinking');
   if (running) await running.catch(() => {}); // the turn you talked over: let it finish stopping
   if (mine !== sends) return; // stopped meanwhile
-  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: `Jarvis on ${DEVICE}`, system: VOICE + who(), on: onChat });
+  // A conversation that begins here is named by its first words, for the list of them.
+  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: talkTitle(text, `Jarvis on ${DEVICE}`), system: VOICE + who(), on: onChat });
   muted = false; feed.reset(); shown.clear();
   if (live) overhear();
   const turn = chat, said = running = turn.say(text, { files }), result = await said;
@@ -440,6 +442,49 @@ $('type').addEventListener('submit', (e) => {
 });
 $('ask-yes').addEventListener('click', () => { if (asking) chat?.answer(asking, true); closeAsk(); });
 $('ask-no').addEventListener('click', () => { if (asking) chat?.answer(asking, false); closeAsk(); });
+
+// ---------- conversations: the agent's sessions, wherever they began (this device, another, a cloud agent sent from the
+// desktop). One opens with what was said in it, and the next thing said goes there ----------
+let talksAsked = 0;
+const when = (at) => { const d = new Date(at); return Number.isNaN(+d) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); };
+async function openTalks() {
+  const s = settings();
+  if (s.error) return openSettings(`Before that: ${s.error.replace(/ \(Settings[^)]*\)/, '')}.`);
+  const mine = ++talksAsked, list = $('talks-list'), note = $('talks-note');
+  list.replaceChildren();
+  note.textContent = 'Loading…';
+  $('talks').hidden = false;
+  try {
+    const client = await makeClient(s.apiKey, { ...clientOptions, maxRetries: 1 });
+    const talks = await listTalks(client, { agent: s.agent, vaults: s.vaults });
+    if (mine !== talksAsked) return; // closed, or asked again
+    note.textContent = talks.length ? '' : 'No conversations yet.';
+    const here = store.get('session');
+    for (const t of talks) {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = t.id === here ? 'talk here' : 'talk'; row.textContent = t.title || 'Untitled';
+      row.dataset.when = [t.working ? 'Working' : '', when(t.at)].filter(Boolean).join(' · ');
+      row.onclick = () => openTalk(client, t.id, mine);
+      list.append(row);
+    }
+  } catch (e) { if (mine === talksAsked) note.textContent = `Couldn't load your conversations: ${short(e?.message ?? e, 120)}`; }
+}
+async function openTalk(client, id, mine) {
+  $('talks-note').textContent = 'Opening…';
+  let said;
+  try { said = await readTalk(client, id); }
+  catch (e) { if (mine === talksAsked) $('talks-note').textContent = `Couldn't open it: ${short(e?.message ?? e, 120)}`; return; }
+  if (mine !== talksAsked) return;
+  closeTalks();
+  drop();
+  store.set('session', id);
+  $('log').replaceChildren();
+  for (const l of said) line(l.who === 'you' ? 'you' : '', l.text);
+}
+function closeTalks() { talksAsked++; $('talks').hidden = true; }
+$('open-talks').addEventListener('click', openTalks);
+$('talks-close').addEventListener('click', closeTalks);
+$('talks-new').addEventListener('click', () => { closeTalks(); forget(); $('log').replaceChildren(); });
 
 // ---------- settings ----------
 function result(text, kind = '') { $('s-result').textContent = text; $('s-result').className = `result ${kind}`.trim(); }
