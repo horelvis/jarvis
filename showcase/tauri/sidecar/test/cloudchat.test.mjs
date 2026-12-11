@@ -399,4 +399,83 @@ const userMessages = (c) => c.sent.filter((e) => e.type === 'user.message');
   c.close();
 }
 
+// ---------- attachments: images and documents go with the message ----------
+// The fake Files API and session resources: each upload gets the next id; what was uploaded and mounted is kept.
+function withFiles(client, { failUpload = null } = {}) {
+  client.uploaded = []; client.mounted = [];
+  client.files = { upload: async (p) => { client.calls.push('upload'); if (failUpload) throw failUpload; client.uploaded.push(p.file); return { id: `file_${client.uploaded.length}` }; } };
+  client.beta.sessions.resources = { add: async (sid, p) => { client.calls.push('mount'); client.mounted.push({ sid, ...p }); return { id: 'sesrsc_1', type: 'file', file_id: 'file_copy', mount_path: `/mnt/session/uploads/${p.file_id}` }; } };
+  return client;
+}
+const file = (name, type, text = 'x') => new File([text], name, { type });
+{ // an image and a PDF: uploaded, then named in the message ahead of the words
+  const client = withFiles(fakeClient({ onSend: turn('A cat.') }));
+  const { c } = chat(client);
+  assert.deepEqual(await c.say('What is this?', { files: [file('cat.png', 'image/png'), file('report.pdf', 'application/pdf')] }), { ok: true, text: 'A cat.' });
+  assert.deepEqual(client.uploaded.map((f) => [f.name, f.type]), [['cat.png', 'image/png'], ['report.pdf', 'application/pdf']]);
+  assert.deepEqual(userMessages(client)[0].content, [
+    { type: 'image', source: { type: 'file', file_id: 'file_1' } },
+    { type: 'document', source: { type: 'file', file_id: 'file_2' } },
+    { type: 'text', text: 'What is this?' },
+  ]);
+  assert.ok(client.calls.indexOf('upload') < client.calls.indexOf('send'), 'uploaded before the message goes');
+  assert.deepEqual(client.mounted, [], 'nothing to mount: the agent reads these in the message');
+  c.close();
+}
+{ // text of any kind (notes, a table, code) is a document the agent reads: uploaded as plain text
+  const client = withFiles(fakeClient({ onSend: turn('Notes.') }));
+  const { c } = chat(client);
+  await c.say('Sum it up', { files: [file('notes.md', 'text/markdown', '# Hi'), file('table.csv', ''), file('data.json', 'application/json')] });
+  assert.deepEqual(client.uploaded.map((f) => [f.name, f.type]), [['notes.md', 'text/plain'], ['table.csv', 'text/plain'], ['data.json', 'text/plain']]);
+  assert.equal(await client.uploaded[0].text(), '# Hi', 'the same bytes');
+  assert.deepEqual(userMessages(client)[0].content.map((b) => b.type), ['document', 'document', 'document', 'text']);
+  c.close();
+}
+{ // any other file (a Word document, a spreadsheet) is put in the agent's sandbox, and the message says where
+  const client = withFiles(fakeClient({ onSend: turn('Read.') }));
+  const { c } = chat(client);
+  assert.deepEqual(await c.say('Check the totals', { files: [file('budget.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')] }), { ok: true, text: 'Read.' });
+  assert.deepEqual(client.mounted, [{ sid: 'sesn_1', type: 'file', file_id: 'file_1' }]);
+  assert.deepEqual(userMessages(client)[0].content, [{ type: 'text', text: 'Check the totals\n\nAttached, in your sandbox: budget.xlsx at /mnt/session/uploads/file_1' }]);
+  c.close();
+}
+{ // files alone: the message still has words
+  const client = withFiles(fakeClient({ onSend: turn('A cat.') }));
+  const { c } = chat(client);
+  assert.deepEqual(await c.say('', { files: [file('cat.png', 'image/png')] }), { ok: true, text: 'A cat.' });
+  assert.deepEqual(userMessages(client)[0].content.at(-1), { type: 'text', text: 'Take a look at what I attached.' });
+  assert.deepEqual(await c.say('', { files: [] }), { ok: false, error: 'Nothing to send' });
+  c.close();
+}
+{ // an upload that fails: the turn ends saying which file, and nothing is sent
+  const client = withFiles(fakeClient({ onSend: turn('never') }), { failUpload: err('too large', 413) });
+  const { c, of } = chat(client);
+  assert.deepEqual(await c.say('What is this?', { files: [file('cat.png', 'image/png')] }), { ok: false, error: "Couldn't send cat.png: too large" });
+  assert.deepEqual(client.sent, []);
+  assert.equal(of('state').at(-1).state, 'idle');
+  client.files.upload = async () => { throw err('unauthorized', 401); };
+  assert.deepEqual(await c.say('What is this?', { files: [file('cat.png', 'image/png')] }), { ok: false, error: 'The Anthropic API key was refused (check it in Settings)' });
+  c.close();
+}
+{ // stopped while a file is on its way up: the message never goes
+  const client = withFiles(fakeClient({ onSend: turn('never') }));
+  let arrived; client.files.upload = () => new Promise((r) => { arrived = () => r({ id: 'file_1' }); });
+  const { c } = chat(client);
+  const said = c.say('What is this?', { files: [file('cat.png', 'image/png')] });
+  await until(() => arrived);
+  c.stop(); arrived();
+  assert.deepEqual(await said, { ok: false, error: 'Stopped' });
+  await pause();
+  assert.deepEqual(userMessages(client), [], 'nothing for the agent to answer unseen');
+  c.close();
+}
+{ // no files, as before: the words alone, and nothing uploaded
+  const client = withFiles(fakeClient({ onSend: turn('Hi there') }));
+  const { c } = chat(client);
+  assert.deepEqual(await c.say('hi'), { ok: true, text: 'Hi there' });
+  assert.deepEqual(userMessages(client)[0].content, [{ type: 'text', text: 'hi' }]);
+  assert.ok(!client.calls.includes('upload') && !client.calls.includes('mount'));
+  c.close();
+}
+
 console.log('cloud chat tests: passed');

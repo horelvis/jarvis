@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { linkFor, linkText } from '../cloudlink.mjs';
 
 // The iOS page itself (showcase/ios/app.mjs) in a fake page: a fake DOM, a fake Tauri whose http_fetch plays the
@@ -28,7 +29,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 // ---------- Rust's side: the voice plugin and the Anthropic API ----------
 const enc = (s) => [...new TextEncoder().encode(s)];
-const api = { requests: [], sessions: new Map(), n: 0, onSend: () => {}, secrets: [], scan: '', voice: [], sent: [], hear: () => {} };
+const api = { files: [], messages: [], requests: [], sessions: new Map(), n: 0, onSend: () => {}, secrets: [], scan: '', voice: [], sent: [], hear: () => {} };
 const reply = (ch, status, body) => {
   ch.onmessage({ t: 'head', status, headers: { 'content-type': 'application/json' } });
   ch.onmessage({ t: 'chunk', bytes: enc(JSON.stringify(body)) });
@@ -58,6 +59,7 @@ async function invoke(cmd, a = {}) {
       api.sessions.set(session, { history: [], streams: [] });
       return reply(ch, 200, { id: session });
     }
+    if (a.method === 'POST' && u.pathname === '/v1/files') { api.files.push(Buffer.from(a.bytes, 'base64')); return reply(ch, 200, { id: `file_${api.files.length}`, type: 'file' }); }
     const s = api.sessions.get(id);
     if (!s) return reply(ch, 404, { type: 'error', error: { type: 'not_found_error', message: 'Session not found' } });
     if (u.pathname.endsWith('/events/stream')) {
@@ -65,7 +67,7 @@ async function invoke(cmd, a = {}) {
       return void s.streams.push((m) => ch.onmessage(m));
     }
     if (a.method === 'GET' && u.pathname.endsWith('/events')) return reply(ch, 200, { data: [...s.history], next_page: null });
-    if (a.method === 'POST' && u.pathname.endsWith('/events')) { const events = JSON.parse(a.body).events; api.sent.push(...events.map((e) => e.type)); reply(ch, 200, { data: [] }); return api.onSend(id, events); }
+    if (a.method === 'POST' && u.pathname.endsWith('/events')) { const events = JSON.parse(a.body).events; api.sent.push(...events.map((e) => e.type)); api.messages.push(...events.filter((e) => e.type === 'user.message')); reply(ch, 200, { data: [] }); return api.onSend(id, events); }
     reply(ch, 500, { type: 'error', error: { type: 'api_error', message: `unrouted ${a.method} ${u.pathname}` } });
   });
 }
@@ -426,6 +428,45 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   await pause();
   assert.match(lines().at(-1), /^error: Grok Voice refused the key/);
   assert.equal(state(), 'idle/Talk');
+}
+
+// ---------- the bar's buttons follow the message field alone ----------
+// Talk and Send swap on whether something is typed (:placeholder-shown). The file picker is an input in the same bar
+// and never shows a placeholder: a rule about any input there would take it for typed words, and hide Talk for good.
+{
+  const css = readFileSync(new URL('../../../ios/ios.css', import.meta.url), 'utf8');
+  const rules = css.match(/[^{}]*:placeholder-shown[^{}]*\{/g) ?? [];
+  assert.ok(rules.some((r) => /~ \.mic/.test(r)) && rules.some((r) => /~ \.send/.test(r)), 'the rules this is about are still there');
+  for (const r of rules.filter((r) => /:not\(:placeholder-shown\)/.test(r))) assert.match(r, /#typed:not\(:placeholder-shown\)/, r.trim());
+}
+
+// ---------- a picture and a question: the file goes up, then the message names it ----------
+{
+  api.onSend = answering('A cat.');
+  el('files').files = [new File(['not really a png'], 'cat.png', { type: 'image/png' }), new File([new Uint8Array(31 * 1024 * 1024)], 'film.mov', { type: 'video/quicktime' })];
+  el('files').listeners.change();
+  assert.equal(el('pending').hidden, false);
+  assert.deepEqual(el('pending').children.map((c) => c.textContent), ['cat.png'], 'waiting to go with the next message');
+  assert.match(lines().at(-1), /^error: film\.mov is too large/);
+  assert.equal(document.body.dataset.files, 'on');
+  type('What is this?');
+  assert.equal(el('pending').hidden, true, 'on their way');
+  assert.ok(await until(() => lines().at(-1) === 'jarvis: A cat.'), lines().slice(-3).join(' | '));
+  assert.equal(api.files.length, 1);
+  assert.ok(api.files[0].includes('not really a png') && api.files[0].includes('filename="cat.png"'));
+  assert.deepEqual(api.messages.at(-1).content, [{ type: 'image', source: { type: 'file', file_id: 'file_1' } }, { type: 'text', text: 'What is this?' }]);
+  assert.ok(lines().includes('you: What is this?') && lines().includes('tool: Sending cat.png'));
+  if (state() !== 'idle/Talk') el('mic').listeners.click(); // quiet her
+  assert.equal(state(), 'idle/Talk');
+  // A file picked and then taken back goes nowhere.
+  el('files').files = [new File(['x'], 'notes.txt', { type: 'text/plain' })];
+  el('files').listeners.change();
+  el('pending').children[0].onclick();
+  assert.equal(el('pending').hidden, true);
+  assert.equal(document.body.dataset.files, '');
+  type('And this?');
+  assert.ok(await until(() => api.messages.at(-1).content[0].text === 'And this?'));
+  assert.equal(api.files.length, 1, 'nothing more went up');
 }
 
 console.log('iospage: ok');
