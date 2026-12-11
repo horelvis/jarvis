@@ -49,7 +49,9 @@ in the middle (`showcase/ios/avatar.mjs`, the desktop's globe from `showcase/jar
 `device()` in `logic.mjs` says which of the two it is on, for the words the page and the agent use. Nobody types the settings on the
 phone: the desktop panel's Connect an iPhone (Model, Cloud & Docker) shows them as a QR code for the phone to scan
 (`sidecar/cloudlink.mjs` is the code's format, shared by both; `cloudqr.mjs` draws it). That code holds the API key (and the xAI key, when one is saved):
-the sidecar hands the panel only the picture, does Copy as text itself, and never logs it. A code can be made for
+the sidecar hands the panel only the picture, does Copy as text itself, and never logs it. When the Keychain asks before
+giving the key, its window takes the panel's focus and the panel closes: the sidecar holds the finished code for a few
+seconds (`codeHolder` in `cloudlink.mjs`), opens the panel again and shows it there. A code can be made for
 someone else in the house (a name and their vault ids, `linkFor` in `cloudlink.mjs`): the same agent and keys, with
 their vaults instead of yours, never both, and the name is told to her and to the agent when a conversation begins.
 That keeps accounts apart by configuration, not by security: every phone holds the same API key.

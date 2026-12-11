@@ -58,7 +58,7 @@ import { pickNotch } from './notch.mjs';
 import { DEFAULT_VOICE, FISH_CHOICES } from './fish.mjs';
 import { GEMINI_CHOICES, GEMINI_DEFAULT_VOICE, GEMINI_LOOK_VOICES, GEMINI_MODEL, GEMINI_VOICES } from './gemini.mjs';
 import { checkCloud, cloudSettings } from './managedagents.mjs';
-import { linkFor, linkText } from './cloudlink.mjs';
+import { codeHolder, linkFor, linkText, worthHolding } from './cloudlink.mjs';
 import { qrImage } from './cloudqr.mjs';
 import { createContainerHost, dockerCli, dockerProblem } from './containerrun.mjs';
 import { createModelProxy } from './modelproxy.mjs';
@@ -321,8 +321,16 @@ async function cloudAgentSave(m) {
 // the API key, so it never goes to the page as text: the panel gets a QR picture, and Copy as text (for the iOS
 // simulator, which has no camera) is done from here. Nothing about it is logged, and the copy stays on the clipboard
 // until something else is copied.
+const heldCode = codeHolder();
+// Handed over after the state the opening panel is about to get (panel() sends it on the next turn of the loop), so
+// the page it opens on is drawn first and the code is scrolled into view on it.
+function sendHeldCode() {
+  const code = heldCode.take();
+  if (code) setImmediate(() => { if (panelOpen) send({ type: 'panel', msg: code }); });
+}
 async function cloudLink(m) {
   if (!panelOpen) return; // only the open panel asks for it
+  const asked = Date.now();
   const s = await cloudNow();
   if (s.error) return panelNote(`Can't connect an iPhone yet: ${s.error}.`, true);
   // The key for live voice goes along when one is saved, so the phone can talk without anything typed on it.
@@ -335,7 +343,13 @@ async function cloudLink(m) {
     const ok = await copyText(text, shellCall).catch(() => false);
     return panelNote(ok ? 'Copied the setup code. It holds your API keys: paste it only into Jarvis on your iPhone.' : "Couldn't copy the setup code.", !ok);
   }
-  if (panelOpen) send({ type: 'panel', msg: { kind: 'cloudlink', image: qrImage(text) } });
+  const image = qrImage(text);
+  if (panelOpen) return send({ type: 'panel', msg: { kind: 'cloudlink', image } });
+  // The Keychain asked before giving the key: its window took the panel's focus, and the panel closed (it hides when
+  // it loses it). The code waits a moment for the panel, opened again where it was asked for, with who it is for.
+  if (!worthHolding({ why: panelClosedWhy, waited: Date.now() - asked })) return;
+  heldCode.keep({ kind: 'cloudlink', image, held: true, name: String(m.name ?? ''), vaults: String(m.vaults ?? '') });
+  openPanel('model');
 }
 // Container agents (containerrun.mjs): a Claude subscription token (`claude setup-token`) in the secret store, read
 // only once one was saved; the model proxy (127.0.0.1, a fresh key each start) and the Docker side made on first use.
@@ -2474,7 +2488,7 @@ async function saveMcpClient(name, clientId, clientSecret) {
 // ---------- panel ----------
 // The panel that opens from the menu bar or tray icon: what's going on, memory and settings. It asks for the
 // state when it opens and gets it again after each change, at most once per tick, only while it's open.
-let panelOpen = false, panelQueued = false, panelAt = 0;
+let panelOpen = false, panelQueued = false, panelAt = 0, panelClosedWhy = '';
 function panel() {
   if (!panelOpen || panelQueued) return;
   panelQueued = true;
@@ -3253,9 +3267,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
   if (m.type === 'menu') onMenu(m.id, m.via).catch((e) => console.error('menu', e));
-  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); send({ type: 'panel', msg: langMessage(uiLang()) }); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); refreshCatalogs(); }); refreshCodex(); }
+  else if (m.type === 'panel_open') { panelOpen = true; panelAt = Date.now(); send({ type: 'panel', msg: langMessage(uiLang()) }); logLine('panel_open', {}); if (VOICE_OK) send({ type: 'voice_mics' }); Promise.all([refreshAuth(), signedIn.get('local') && syncLocal(), tts().local && speech.checkLocal()]).catch(() => {}).finally(() => { panel(); sendHeldCode(); refreshCatalogs(); }); refreshCodex(); }
   else if (m.type === 'diagnostics') { shellInfo?.(m); shellInfo = null; }
-  else if (m.type === 'panel_closed') { panelOpen = false; logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
+  else if (m.type === 'panel_closed') { panelOpen = false; panelClosedWhy = String(m.why ?? ''); logLine('panel_closed', { why: String(m.why ?? ''), ms: Date.now() - panelAt }); }
   else if (m.type === 'panel_key' && typeof m.provider === 'string' && typeof m.key === 'string') {
     const id = typeof m.kind === 'string' ? m.kind : m.provider;
     const label = PROVIDER_LABELS[m.provider] ?? m.provider;
