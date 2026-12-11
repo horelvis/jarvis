@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { listNamed } from '../cloudcore.mjs';
 import { listTalks, readTalk, talkLines, talkTitle } from '../cloudtalks.mjs';
 
 // The agent's conversations (cloudtalks.mjs): the list the iOS page shows, and what was said in one. It runs in the
@@ -58,5 +59,16 @@ const fake = ({ sessions = [], events = {} } = {}) => {
 assert.equal(talkTitle('  Plan my\nweek  ', 'Jarvis on iPad'), 'Plan my week');
 assert.equal(talkTitle('', 'Jarvis on iPad'), 'Jarvis on iPad');
 assert.ok(talkTitle('word '.repeat(40), 'x').length <= 60);
+
+{ // the workspace's agents and environments, to choose one by name instead of typing its id
+  const asked = [];
+  const client = { beta: {
+    agents: { list: (p) => { asked.push(['agents', p]); return pages([{ id: 'agent_2', name: 'Inbox' }, { id: 'agent_1', name: '' }]); } },
+    environments: { list: (p) => { asked.push(['environments', p]); return pages(Array.from({ length: 80 }, (_, i) => ({ id: `env_${i}`, name: `Env ${i}` }))); } },
+  } };
+  assert.deepEqual(await listNamed(client, 'agents'), [{ id: 'agent_2', name: 'Inbox' }, { id: 'agent_1', name: 'agent_1' }], 'one with no name goes by its id');
+  assert.equal((await listNamed(client, 'environments')).length, 50, 'a page of them');
+  assert.deepEqual(asked, [['agents', { limit: 50 }], ['environments', { limit: 50 }]]);
+}
 
 console.log('cloudtalks: ok');

@@ -6,7 +6,7 @@
 //   idle → listening (Talk) → thinking (you went quiet) → speaking → listening → …; the button ends it.
 // With a key for live voice saved (it comes in the setup code), Talk places a live call instead (live.mjs): speech
 // to speech with the voice provider, who decides the turns. The agent conversation stays for what is typed.
-import { checkCloud, cloudSettings, makeClient, short } from '../tauri/sidecar/cloudcore.mjs';
+import { checkCloud, cloudSettings, listNamed, makeClient, short } from '../tauri/sidecar/cloudcore.mjs';
 import { attachmentKind, cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { personName, readLink } from '../tauri/sidecar/cloudlink.mjs';
 import { listTalks, readTalk, talkTitle } from '../tauri/sidecar/cloudtalks.mjs';
@@ -526,6 +526,29 @@ async function apply(next, key = '', voiceKey = '') {
     if (check.ok) { $('settings').hidden = true; line('tool', `Connected to ${check.name}.${hasVoiceKey ? ` Talk calls ${GROK_CARD.label}.` : ''}`); }
   } catch (err) { result(String(err?.message ?? err), 'bad'); } finally { $('s-save').disabled = false; }
 }
+// Choosing the agent or the environment by name, for whoever sets this up without a computer: the workspace's own, asked
+// for with the key in the Keychain (one just typed is kept first: the page has no other way to use it). The id goes
+// into its field; nothing is saved until Save.
+async function pick(field, kind) {
+  const list = $('s-pick');
+  list.replaceChildren();
+  try {
+    const key = $('s-key').value.trim();
+    if (key) { await voice('secret_set', { name: 'anthropic', value: key }); hasKey = true; $('s-key').value = ''; }
+    if (!hasKey) return result('Type your Anthropic API key first.', 'bad');
+    result('Loading…');
+    const found = await listNamed(await makeClient(KEY, { ...clientOptions, maxRetries: 1 }), kind);
+    result(found.length ? `Choose one of your ${kind}.` : `There are no ${kind} in this workspace yet. Make one in the Claude Console.`, found.length ? '' : 'bad');
+    for (const x of found) {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = 'talk'; row.textContent = `${x.name} · ${x.id}`;
+      row.onclick = () => { $(`s-${field}`).value = x.id; list.replaceChildren(); result(''); };
+      list.append(row);
+    }
+  } catch (err) { result(`Couldn't list your ${kind}: ${short(err?.message ?? err, 120)}`, 'bad'); }
+}
+$('s-pick-agent').addEventListener('click', () => pick('agent', 'agents'));
+$('s-pick-environment').addEventListener('click', () => pick('environment', 'environments'));
 $('settings-form').addEventListener('submit', (e) => {
   e.preventDefault();
   return apply(Object.fromEntries(FIELDS.map((f) => [f, $(`s-${f}`).value.trim()])), $('s-key').value.trim());
