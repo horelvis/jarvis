@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { openPanel } from './panelharness.mjs';
 
 // The panel's Connect an iPhone (Model, Cloud & Docker, Cloud agent): it asks whose iPhone first, and the sidecar gets what was typed.
-const ready = (s) => ({ ...s, cloudAgent: { key: true, agent: 'agent_1', environment: 'env_1', vaults: ['vlt_me'], cap: null } });
+let last = null; // the state the page last got, to send it one again
+const ready = (s) => (last = { ...s, cloudAgent: { key: true, agent: 'agent_1', environment: 'env_1', vaults: ['vlt_me'], cap: null } });
 const QR = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"/>')}`;
 const p = await openPanel({ search: '?tab=model&modeltab=runners', state: ready });
 p.w.window.HTMLElement.prototype.scrollIntoView = () => {}; // the harness's DOM has none
@@ -50,6 +51,33 @@ p.page.__panel({ kind: 'cloudlink', image: QR });
 await p.tick();
 assert.equal(p.$('.cloudlink img'), null);
 assert.ok(button('Connect an iPhone'));
+
+// The Keychain asked before giving the key: its window took the panel's focus and the panel closed, forgetting who the
+// code was for. The sidecar held the code and opened the panel again: it is shown, for the person it was asked for.
+p.click(button('Connect an iPhone'));
+await p.tick();
+type('cloud-agent-for-name', 'Ana');
+type('cloud-agent-for-vaults', 'vlt_ana');
+p.click(button('Show code'));
+p.page.__panelShut();
+p.page.__panelOpen();
+await p.tick();
+assert.equal(p.$('.cloudlink img'), null, 'a closed panel keeps no code of its own');
+p.page.__panel({ kind: 'state', state: { ...last, tab: 'model' } }); // as the sidecar opens it: on the page it was asked from
+await p.tick();
+p.page.__panel({ kind: 'cloudlink', image: QR, held: true, name: 'Ana', vaults: 'vlt_ana' });
+await p.tick();
+assert.ok(p.$('.cloudlink img'), 'the held code is shown');
+assert.match(p.$('.cloudlink small').textContent, /^For Ana\. /);
+p.click(button('Copy as text'));
+assert.deepEqual(links().at(-1), { type: 'panel_cloudlink', name: 'Ana', vaults: 'vlt_ana', copy: true });
+// One that was not held is still dropped after a close: nobody is waiting for it.
+p.page.__panelShut();
+p.page.__panelOpen();
+await p.tick();
+p.page.__panel({ kind: 'cloudlink', image: QR });
+await p.tick();
+assert.equal(p.$('.cloudlink img'), null);
 
 console.log('cloudlink panel tests passed');
 process.exit(0); // the page's own timers would keep it running

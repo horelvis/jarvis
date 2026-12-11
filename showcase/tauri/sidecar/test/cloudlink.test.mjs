@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { linkFor, linkText, readLink } from '../cloudlink.mjs';
+import fs from 'node:fs';
+import { codeHolder, linkFor, linkText, readLink, worthHolding } from '../cloudlink.mjs';
 import { qrImage, qrSvg } from '../cloudqr.mjs';
 
 // The setup code the desktop shows as a QR code and the phone reads (cloudlink.mjs), and its picture (cloudqr.mjs).
@@ -125,6 +126,36 @@ const full = { apiKey: KEY, agent: 'agent_01AbC', environment: 'env_01XyZ', vaul
   const image = qrImage(text);
   assert.match(image, /^data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+$/);
   assert.equal(atob(image.split(',')[1]), svg);
+}
+
+// ---------- a code made while the panel was closed waits for it, a short while and only once ----------
+// (The Keychain asks before giving the key; its window takes the panel's focus, and the panel hides when it loses it.)
+{
+  let now = 1000;
+  const held = codeHolder(20_000, () => now);
+  assert.equal(held.take(), null, 'nothing held');
+  held.keep({ image: 'a' });
+  now += 19_000;
+  assert.deepEqual(held.take(), { image: 'a' });
+  assert.equal(held.take(), null, 'shown once');
+  held.keep({ image: 'b' });
+  now += 20_001;
+  assert.equal(held.take(), null, 'too late: a code holds the API key and is not left lying about');
+  held.keep({ image: 'c' }); held.keep({ image: 'd' });
+  assert.deepEqual(held.take(), { image: 'd' }, 'the last one asked for');
+  // Only a panel that lost its focus is opened again, and only soon after the code was asked for: one the user closed
+  // (Esc, the icon) stays closed, and a question left unanswered for minutes does not bring a code up out of nowhere.
+  assert.equal(worthHolding({ why: 'blur', waited: 5000 }), true);
+  assert.equal(worthHolding({ why: 'esc', waited: 5000 }), false);
+  assert.equal(worthHolding({ why: 'icon', waited: 5000 }), false);
+  assert.equal(worthHolding({ why: '', waited: 5000 }), false);
+  assert.equal(worthHolding({ why: 'blur', waited: 120_001 }), false);
+  // The sidecar keeps a code it could not send, opens the panel again, and hands the code over when it has opened.
+  const src = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
+  assert.match(src, /if \(!worthHolding\(\{ why: panelClosedWhy, waited: Date\.now\(\) - asked \}\)\) return;/);
+  assert.match(src, /heldCode\.keep\(\{[^}]*held: true[^}]*\}\);\s*openPanel\('model'\)/);
+  assert.match(src, /const code = heldCode\.take\(\);\s*if \(code\) setImmediate\(\(\) => \{ if \(panelOpen\) send\(\{ type: 'panel', msg: code \}\); \}\);/);
+  assert.match(src, /panel\(\); sendHeldCode\(\);/, 'when the panel has opened, after its state');
 }
 
 console.log('cloudlink tests passed');
