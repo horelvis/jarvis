@@ -13,6 +13,8 @@
   <button class="quiet" id="history" type="button" hidden>History</button>
   <button class="quiet" id="open-talks" type="button">Conversations</button>
   <button class="quiet" id="open-settings" type="button">Settings</button>
+  <!-- On an iPad the two above are one icon, as on the computer: it opens the panel. -->
+  <button class="icon" id="open-panel" type="button">Open Jarvis's panel</button>
 </header>
 
 <!-- What Jarvis is doing right now, the loudest thing on the screen: this is a conversation, not a list of messages. -->
@@ -80,12 +82,38 @@
   </footer>
 </section>
 
-<section class="sheet" id="settings" hidden aria-label="Settings">
+<!-- Settings. On an iPad it is the computer's panel: a sidebar of pages, Home first; a phone shows the settings alone,
+     one under the other. -->
+<section class="sheet" id="settings" hidden aria-label="Settings" data-page="home">
   <form id="settings-form">
     <header class="top">
       <h2>Settings</h2>
       <button class="quiet" id="close-settings" type="button">Close</button>
     </header>
+    <nav class="pages" aria-label="Pages">
+      <button type="button" id="go-home">Home</button>
+      <button type="button" id="go-model">Model</button>
+      <button type="button" id="go-speaking">Speaking</button>
+      <button type="button" id="go-listening">Listening</button>
+    </nav>
+    <!-- Home: what she is connected to and how she talks, what you can do, and where you left off. -->
+    <div class="page" data-page="home">
+      <div class="cards">
+        <button class="card" id="card-agent" type="button"><span class="card-label">Agent</span><span class="card-value" id="card-agent-value"></span><span class="card-sub" id="card-agent-sub"></span></button>
+        <button class="card" id="card-voice" type="button"><span class="card-label">Voice</span><span class="card-value" id="card-voice-value"></span><span class="card-sub" id="card-voice-sub"></span></button>
+        <div class="card warn" id="card-warn" role="status" hidden><span class="card-label">Needs you</span><span class="card-value">Not connected</span><button class="quiet" id="card-warn-act" type="button">Connect</button></div>
+      </div>
+      <div class="row actions">
+        <button class="pill go" id="home-talk" type="button">Talk</button>
+        <button class="pill" id="home-talks" type="button">Conversations</button>
+        <button class="pill" id="home-area" type="button">Ask about an area</button>
+        <button class="pill" id="home-new" type="button">New chat</button>
+      </div>
+      <h3>Recent</h3>
+      <p class="note" id="home-note" role="status"></p>
+      <div id="home-recent"></div>
+    </div>
+    <div class="page" data-page="model">
     <p class="note">Jarvis talks to your agent on Claude Managed Agents. The quick way: in Jarvis on your computer, open Settings, Model, Cloud & Docker and choose Connect an iPhone. Then scan the code it shows.</p>
     <button class="pill go wide" id="s-scan" type="button">Scan from your computer</button>
     <label class="paste">No camera? Copy the code as text there and paste it here
@@ -126,20 +154,27 @@
       <input id="s-name" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="Ana">
       <small>So she and your agent know who is talking.</small>
     </label>
-    <label>Language you speak
-      <select id="s-locale"></select>
-    </label>
-    <!-- This device's own: each is kept as it is flipped, without Save. -->
+    </div>
+    <!-- The two switches are this device's own: each is kept as it is flipped, without Save. -->
+    <div class="page" data-page="speaking">
     <label class="switch"><input id="s-speak" type="checkbox" checked> Read replies aloud
       <small>Off: her answers are only on the page.</small>
+    </label>
+    </div>
+    <div class="page" data-page="listening">
+    <label>Language you speak
+      <select id="s-locale"></select>
     </label>
     <label class="switch"><input id="s-barge" type="checkbox" checked> Let me talk over her
       <small>Off: the microphone stays shut until she has finished.</small>
     </label>
+    </div>
+    <div class="foot">
     <p class="result" id="s-result" role="status" aria-live="polite"></p>
     <div class="row">
       <button class="pill go" id="s-save" type="submit">Save</button>
       <button class="pill" id="s-new" type="button">Start a new conversation</button>
+    </div>
     </div>
   </form>
 </section>

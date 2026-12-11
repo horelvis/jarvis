@@ -46,7 +46,11 @@ search); the call asks for them and has nothing to answer. With the agent set up
 answer; a request still waiting when the call ends is dropped. While a call fills the screen, Jarvis herself is drawn
 in the middle (`showcase/ios/avatar.mjs`, the desktop's globe from `showcase/jarvis`, which `ios/build.sh` copies in). No sidecar, overlay or hands there. The same app runs on an iPad
 (the Xcode project is for both): on a wide screen the page keeps its one column in the middle (`ios.css`), and
-`device()` in `logic.mjs` says which of the two it is on, for the words the page and the agent use. Nobody types the settings on the
+`device()` in `logic.mjs` says which of the two it is on, for the words the page and the agent use. From 900 points
+wide (an iPad, either way up) the header's icon opens Settings as the computer's panel: a sidebar of pages, with Home
+first (who she is connected to and how she talks, Talk, Conversations, Ask about an area and New chat, and the latest
+conversations) and Model, Speaking and Listening for what a phone shows in one sheet (`wide()` and `drawHome` in
+`app.mjs`, and the last block of `ios.css`, which must ask for the same width). Nobody types the settings on the
 phone: the desktop panel's Connect an iPhone (Model, Cloud & Docker) shows them as a QR code for the phone to scan
 (`sidecar/cloudlink.mjs` is the code's format, shared by both; `cloudqr.mjs` draws it). That code holds the API key (and the xAI key, when one is saved):
 the sidecar hands the panel only the picture, does Copy as text itself, and never logs it. When the Keychain asks before

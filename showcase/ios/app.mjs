@@ -192,7 +192,16 @@ function addFiles(list) {
   showPending();
 }
 $('attach').addEventListener('click', () => $('files').click());
-$('files').addEventListener('change', () => { addFiles($('files').files); $('files').value = ''; });
+// Asked from Home (Ask about an area): the picture chosen next opens by itself, to be drawn on.
+let areaNext = false;
+$('files').addEventListener('change', () => {
+  const picked = [...($('files').files ?? [])], open = areaNext;
+  areaNext = false;
+  addFiles(picked);
+  $('files').value = '';
+  const pic = open && picked.find((f) => pending.includes(f) && isPicture(f));
+  if (pic) openMark(pic);
+});
 document.addEventListener?.('paste', (e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length && !call.on) { e.preventDefault(); addFiles(files); } });
 document.addEventListener?.('dragover', (e) => e.preventDefault());
 document.addEventListener?.('drop', (e) => { e.preventDefault(); if (!call.on) addFiles(e.dataTransfer?.files); });
@@ -424,7 +433,8 @@ async function hear() {
 // While Jarvis thinks and talks, the phone listens for you talking over her.
 const overhear = () => { if (cutIn()) voice('listen', { locale: locale(), auto: true, barge: true }).catch(() => {}); };
 
-$('mic').addEventListener('click', () => {
+$('mic').addEventListener('click', talk);
+function talk() {
   if (call.on) return call.stop();
   // With a file waiting, Talk hears the question about it: a call has nowhere to put a file.
   if (state === 'idle' && hasVoiceKey && !pending.length) return void placeCall();
@@ -432,7 +442,7 @@ $('mic').addEventListener('click', () => {
   // Done talking, without waiting for the pause to be noticed. With nothing said, the conversation ends.
   else if (state === 'listening') { $('status').textContent = 'Sending'; voice('stop_listening').catch(() => halt()); }
   else halt();
-});
+}
 $('type').addEventListener('submit', (e) => {
   e.preventDefault();
   const text = $('typed').value;
@@ -449,6 +459,13 @@ $('ask-no').addEventListener('click', () => { if (asking) chat?.answer(asking, f
 // desktop). One opens with what was said in it, and the next thing said goes there ----------
 let talksAsked = 0;
 const when = (at) => { const d = new Date(at); return Number.isNaN(+d) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); };
+function talkRow(t, here, open) {
+  const row = document.createElement('button');
+  row.type = 'button'; row.className = t.id === here ? 'talk here' : 'talk'; row.textContent = t.title || 'Untitled';
+  row.dataset.when = [t.working ? 'Working' : '', when(t.at)].filter(Boolean).join(' · ');
+  row.onclick = open;
+  return row;
+}
 async function openTalks() {
   const s = settings();
   if (s.error) return openSettings(`Before that: ${s.error.replace(/ \(Settings[^)]*\)/, '')}.`);
@@ -462,22 +479,18 @@ async function openTalks() {
     if (mine !== talksAsked) return; // closed, or asked again
     note.textContent = talks.length ? '' : 'No conversations yet.';
     const here = store.get('session');
-    for (const t of talks) {
-      const row = document.createElement('button');
-      row.type = 'button'; row.className = t.id === here ? 'talk here' : 'talk'; row.textContent = t.title || 'Untitled';
-      row.dataset.when = [t.working ? 'Working' : '', when(t.at)].filter(Boolean).join(' · ');
-      row.onclick = () => openTalk(client, t.id, mine);
-      list.append(row);
-    }
+    for (const t of talks) list.append(talkRow(t, here, () => openTalk(client, t.id, mine)));
   } catch (e) { if (mine === talksAsked) note.textContent = `Couldn't load your conversations: ${short(e?.message ?? e, 120)}`; }
 }
-async function openTalk(client, id, mine) {
-  $('talks-note').textContent = 'Opening…';
+// note: where it says how the opening goes (the list it was chosen from).
+async function openTalk(client, id, mine, note = $('talks-note')) {
+  note.textContent = 'Opening…';
   let said;
   try { said = await readTalk(client, id); }
-  catch (e) { if (mine === talksAsked) $('talks-note').textContent = `Couldn't open it: ${short(e?.message ?? e, 120)}`; return; }
+  catch (e) { if (mine === talksAsked) note.textContent = `Couldn't open it: ${short(e?.message ?? e, 120)}`; return; }
   if (mine !== talksAsked) return;
   closeTalks();
+  $('settings').hidden = true;
   drop();
   store.set('session', id);
   $('log').replaceChildren();
@@ -504,6 +517,46 @@ for (const [id, name] of SPEECH_LANGS) addLang(id, name);
 // The two switches are this device's own and need no check: each is kept the moment it is flipped.
 $('s-speak').addEventListener('change', () => store.set('speak', $('s-speak').checked ? '' : 'off'));
 $('s-barge').addEventListener('change', () => store.set('barge', $('s-barge').checked ? '' : 'off'));
+// ---------- the panel: on an iPad, Settings is the computer's panel, opened from its icon: a sidebar of pages (ios.css
+// lays it out, from the same width asked here). Home first: who she is connected to and how she talks, each card
+// opening its page; what the computer's Home offers that there is here; and the latest conversations ----------
+const wideQuery = globalThis.matchMedia?.('(min-width: 900px)');
+const wide = () => wideQuery?.matches === true;
+const RECENT = 5;
+const shutPanel = () => { $('settings').hidden = true; };
+async function drawHome() {
+  const s = settings(), mine = ++talksAsked, list = $('home-recent'), note = $('home-note');
+  $('card-agent-value').textContent = s.error ? 'Not connected' : store.get('agentName') || 'Connected';
+  $('card-agent-sub').textContent = s.error ? 'Connect on the Model page' : 'Claude Managed Agents';
+  $('card-voice-value').textContent = hasVoiceKey ? `Live · ${GROK_CARD.label}` : aloud() ? 'Spoken replies' : 'Text replies';
+  $('card-voice-sub').textContent = hasVoiceKey ? 'Live call' : 'Classic';
+  $('card-warn').hidden = !s.error;
+  list.replaceChildren();
+  if (s.error) { note.textContent = 'Nothing yet…'; return; }
+  note.textContent = 'Loading…';
+  try {
+    const client = await makeClient(s.apiKey, { ...clientOptions, maxRetries: 1 });
+    const talks = (await listTalks(client, { agent: s.agent, vaults: s.vaults })).slice(0, RECENT);
+    if (mine !== talksAsked) return; // closed, another page, or asked again
+    note.textContent = talks.length ? '' : 'Nothing yet…';
+    const here = store.get('session');
+    for (const t of talks) list.append(talkRow(t, here, () => openTalk(client, t.id, mine, note)));
+  } catch (e) { if (mine === talksAsked) note.textContent = `Couldn't load your conversations: ${short(e?.message ?? e, 120)}`; }
+}
+function showPage(name) {
+  $('settings').dataset.page = name;
+  if (name === 'home') drawHome(); else talksAsked++; // Home's list is no longer wanted
+}
+for (const name of ['home', 'model', 'speaking', 'listening']) $(`go-${name}`).addEventListener('click', () => showPage(name));
+$('card-agent').addEventListener('click', () => showPage('model'));
+$('card-voice').addEventListener('click', () => showPage('speaking'));
+$('card-warn-act').addEventListener('click', () => showPage('model'));
+$('home-talk').addEventListener('click', () => { shutPanel(); talk(); });
+$('home-talks').addEventListener('click', () => { shutPanel(); openTalks(); });
+$('home-area').addEventListener('click', () => { shutPanel(); areaNext = true; $('files').click(); });
+$('home-new').addEventListener('click', () => { shutPanel(); forget(); $('log').replaceChildren(); });
+// A tap beside the panel closes it.
+$('settings').addEventListener('click', (e) => { if (e?.target === $('settings')) shutPanel(); });
 function openSettings(note = '') {
   addLang(store.get('locale'), store.get('locale'));
   $('s-speak').checked = aloud(); $('s-barge').checked = cutIn();
@@ -512,9 +565,12 @@ function openSettings(note = '') {
   $('s-key').placeholder = hasKey ? 'Saved (type a new one to replace it)' : 'sk-ant-…';
   result(note, note ? 'bad' : '');
   $('settings').hidden = false;
+  // Something to set up, or to put right: straight to where that is done.
+  if (wide()) showPage(note || settings().error ? 'model' : 'home');
 }
 $('open-settings').addEventListener('click', () => openSettings());
-$('close-settings').addEventListener('click', () => { $('settings').hidden = true; });
+$('open-panel').addEventListener('click', () => openSettings());
+$('close-settings').addEventListener('click', () => { talksAsked++; shutPanel(); });
 $('s-new').addEventListener('click', () => {
   forget();
   $('log').replaceChildren();
@@ -540,6 +596,7 @@ async function apply(next, key = '', voiceKey = '') {
     for (const f of FIELDS) store.set(f, next[f]);
     const check = await checkCloud(s, { client: await makeClient(KEY, clientOptions) });
     result(check.ok ? `Saved. Connected to ${check.name}.` : check.error, check.ok ? 'good' : 'bad');
+    store.set('agentName', check.ok ? check.name : ''); // for Home's card
     // Settings that work are done with: back to the conversation, which says who it's with.
     if (check.ok) { $('settings').hidden = true; line('tool', `Connected to ${check.name}.${hasVoiceKey ? ` Talk calls ${GROK_CARD.label}.` : ''}`); }
   } catch (err) { result(String(err?.message ?? err), 'bad'); } finally { $('s-save').disabled = false; }

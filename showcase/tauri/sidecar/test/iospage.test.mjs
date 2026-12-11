@@ -16,7 +16,7 @@ const el = (id) => els[id] ??= {
   id, textContent: '', value: '', hidden: id === 'ask' || id === 'settings' || id === 'mark' || id === 'talks', className: '', dataset: {}, disabled: false, placeholder: '',
   children: [], listeners: {}, scrollTop: 0, scrollHeight: 0,
   addEventListener(type, f) { this.listeners[type] = f; }, remove() { delete els[id]; }, append(c) { this.children.push(c); },
-  replaceChildren() { this.children = []; }, blur() {},
+  replaceChildren() { this.children = []; }, blur() {}, click() { this.clicked = (this.clicked ?? 0) + 1; },
   ...(id === 'mark-pic' ? { getContext: () => ink, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }), setPointerCapture() {} } : {}),
 };
 globalThis.document = {
@@ -24,6 +24,9 @@ globalThis.document = {
   createElement: () => ({ className: '', textContent: '', style: {}, dataset: {}, getContext: () => ink, toBlob: (done) => done(new Blob(['the area'], { type: 'image/jpeg' })) }),
   body: { dataset: {} },
 };
+// How wide the screen is, as the page asks it: an iPad says yes.
+const wide = { matches: false };
+globalThis.matchMedia = (query) => { wide.query = query; return wide; };
 const saved = new Map(Object.entries({ 'jarvis.agent': 'agent_1', 'jarvis.environment': 'env_1' }));
 Object.defineProperty(globalThis, 'localStorage', {
   value: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, String(v)), removeItem: (k) => saved.delete(k) },
@@ -669,6 +672,108 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   assert.equal(el('s-locale').children.filter((o) => o.value === 'es-MX').length, 1, 'added once');
   saved.delete('jarvis.locale');
   el('close-settings').listeners.click();
+}
+
+// ---------- an iPad: the icon opens the desktop's panel: Home (cards, actions, recent conversations) and a page per group of settings ----------
+{
+  const css = readFileSync(new URL('../../../ios/ios.css', import.meta.url), 'utf8');
+  assert.ok(css.includes(`@media ${wide.query}`), 'the page and its styles agree on what a wide screen is');
+  const recent = () => el('home-recent').children.map((r) => r.textContent);
+  const shut = () => el('settings').hidden === true;
+  const idle = async () => { if (state() !== 'idle/Talk') el('mic').listeners.click(); return until(() => state() === 'idle/Talk'); };
+  await idle();
+  el('close-settings').listeners.click();
+
+  // A phone has no Home: opening Settings reads no conversations for it.
+  const listed = api.listed.length;
+  el('open-settings').listeners.click();
+  await pause(30);
+  assert.equal(api.listed.length, listed);
+  el('close-settings').listeners.click();
+
+  // The icon: Home, saying who it is connected to and how it talks, with the latest conversations.
+  wide.matches = true;
+  el('open-panel').listeners.click();
+  assert.equal(el('settings').hidden, false);
+  assert.equal(el('settings').dataset.page, 'home');
+  assert.equal(el('card-agent-value').textContent, 'My agent');
+  assert.match(el('card-voice-value').textContent, /^Live · /);
+  assert.equal(el('card-warn').hidden, true);
+  assert.ok(await until(() => recent().length === Math.min(5, api.sessions.size)), el('home-note').textContent);
+  assert.equal(el('home-note').textContent, '');
+
+  // The cards and the sidebar go to the pages.
+  el('card-voice').listeners.click();
+  assert.equal(el('settings').dataset.page, 'speaking');
+  el('go-listening').listeners.click();
+  assert.equal(el('settings').dataset.page, 'listening');
+  el('card-agent').listeners.click();
+  assert.equal(el('settings').dataset.page, 'model');
+  el('go-home').listeners.click();
+  assert.equal(el('settings').dataset.page, 'home');
+  assert.ok(await until(() => recent().length === Math.min(5, api.sessions.size)));
+
+  // A recent conversation opens on the page, and the panel goes.
+  const second = [...api.sessions].reverse()[1][0];
+  el('home-recent').children[1].onclick();
+  assert.ok(await until(shut), el('home-note').textContent);
+  assert.equal(localStorage.getItem('jarvis.session'), second);
+
+  // New chat: an empty page, and no conversation to go on with.
+  el('open-panel').listeners.click();
+  el('home-new').listeners.click();
+  assert.ok(shut());
+  assert.equal(lines().length, 0);
+  assert.equal(localStorage.getItem('jarvis.session'), null);
+
+  // Conversations: the whole list.
+  el('open-panel').listeners.click();
+  el('home-talks').listeners.click();
+  assert.ok(shut());
+  assert.equal(el('talks').hidden, false);
+  el('talks-close').listeners.click();
+
+  // Ask about an area: the picker, and the picture chosen opens to be drawn on.
+  globalThis.createImageBitmap = async () => ({ width: 1000, height: 500, close() {} });
+  el('open-panel').listeners.click();
+  const picked = el('files').clicked ?? 0;
+  el('home-area').listeners.click();
+  assert.ok(shut());
+  assert.equal(el('files').clicked, picked + 1);
+  el('files').files = [new File(['not really a png'], 'map.png', { type: 'image/png' })];
+  el('files').listeners.change();
+  assert.ok(await until(() => el('mark').hidden === false), 'the picture opens by itself');
+  el('mark-remove').listeners.click();
+  // A picture attached the usual way waits, closed.
+  el('files').files = [new File(['not really a png'], 'cat.png', { type: 'image/png' })];
+  el('files').listeners.change();
+  await pause(30);
+  assert.equal(el('mark').hidden, true);
+  el('pending').children[0].onclick();
+  assert.ok(await until(() => el('mark').hidden === false));
+  el('mark-remove').listeners.click();
+
+  // Talk: the same as the button in the bar.
+  el('open-panel').listeners.click();
+  el('home-talk').listeners.click();
+  assert.ok(shut());
+  assert.ok(await until(() => state() !== 'idle/Talk'), state());
+  assert.ok(await idle(), state());
+
+  // Not connected: the panel opens on Model, and Home says what it needs.
+  const agent = localStorage.getItem('jarvis.agent');
+  localStorage.removeItem('jarvis.agent');
+  el('open-panel').listeners.click();
+  assert.equal(el('settings').dataset.page, 'model');
+  el('go-home').listeners.click();
+  assert.equal(el('card-agent-value').textContent, 'Not connected');
+  assert.equal(el('card-warn').hidden, false);
+  assert.equal(recent().length, 0);
+  el('card-warn-act').listeners.click();
+  assert.equal(el('settings').dataset.page, 'model');
+  localStorage.setItem('jarvis.agent', agent);
+  el('close-settings').listeners.click();
+  wide.matches = false;
 }
 
 console.log('iospage: ok');
