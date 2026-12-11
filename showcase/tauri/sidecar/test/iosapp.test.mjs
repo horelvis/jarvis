@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { nativeFetch } from '../../../ios/native-fetch.mjs';
-import { speakable, speaker, wave, callClock } from '../../../ios/logic.mjs';
+import { speakable, speaker, wave, callClock, device } from '../../../ios/logic.mjs';
 
 // The iOS page (showcase/ios): its fetch goes through Rust (http_fetch / http_abort), and replies are read aloud.
 const enc = (s) => [...new TextEncoder().encode(s)];
@@ -168,3 +168,13 @@ assert.equal(callClock(59_999), '0:59');
 assert.equal(callClock(61_000), '1:01');
 assert.equal(callClock(3_725_000), '1:02:05', 'past an hour the hours lead');
 assert.equal(callClock(-5), '0:00', 'never negative');
+
+// ---------- which device the page is on: the words it uses and what the agent is told ----------
+{
+  assert.equal(device({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15', maxTouchPoints: 5 }), 'iPhone');
+  assert.equal(device({ userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15', maxTouchPoints: 5 }), 'iPad');
+  // A large iPad may ask for desktop pages: it says it is a Mac, but a Mac has no touch screen.
+  assert.equal(device({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', maxTouchPoints: 5 }), 'iPad');
+  assert.equal(device({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', maxTouchPoints: 0 }), 'iPhone', 'the page opened on a Mac to look at it');
+  assert.equal(device(undefined), 'iPhone', 'nothing to go by');
+}
