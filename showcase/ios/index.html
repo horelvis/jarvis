@@ -39,7 +39,7 @@
   <!-- The words as the phone hears them. -->
   <p class="hearing" id="hearing" aria-hidden="true"></p>
   <!-- One bar with everything inside it: write and the arrow sends; with nothing written, the handset calls. -->
-  <!-- Pictures and documents waiting to go with the next message; a tap takes one back. -->
+  <!-- Pictures and documents waiting to go with the next message; a tap takes one back, or opens a picture. -->
   <div class="files" id="pending" hidden></div>
   <form class="type" id="type">
     <!-- A picture or a document for the agent: the device's own picker (photos, the camera, files). -->
@@ -52,6 +52,19 @@
     <button class="mic" id="mic" type="button">Talk</button>
   </form>
 </footer>
+
+<!-- A waiting picture, opened: draw round the part to ask about. -->
+<section class="mark" id="mark" hidden aria-label="Mark an area">
+  <header class="top">
+    <button class="pill" id="mark-close" type="button">Close</button>
+    <button class="pill" id="mark-remove" type="button">Remove</button>
+  </header>
+  <div class="stage"><canvas id="mark-pic"></canvas></div>
+  <footer>
+    <p class="note">Draw round what you want to ask about.</p>
+    <button class="pill go" id="mark-ask" type="button" disabled>Ask about this area</button>
+  </footer>
+</section>
 
 <section class="sheet" id="settings" hidden aria-label="Settings">
   <form id="settings-form">

@@ -7,12 +7,12 @@
 // With a key for live voice saved (it comes in the setup code), Talk places a live call instead (live.mjs): speech
 // to speech with the voice provider, who decides the turns. The agent conversation stays for what is typed.
 import { checkCloud, cloudSettings, makeClient } from '../tauri/sidecar/cloudcore.mjs';
-import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
+import { attachmentKind, cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { personName, readLink } from '../tauri/sidecar/cloudlink.mjs';
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
 import { avatar } from './avatar.mjs';
 import { liveCall } from './live.mjs';
-import { speakable, speaker, wave, callClock, device } from './logic.mjs';
+import { speakable, speaker, wave, callClock, device, areaOf } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -169,13 +169,17 @@ function showPending() {
   box.replaceChildren();
   for (const f of pending) {
     const chip = document.createElement('button');
-    chip.type = 'button'; chip.className = 'chip'; chip.textContent = f.name; chip.title = `Remove ${f.name}`;
-    chip.onclick = () => { pending = pending.filter((p) => p !== f); showPending(); };
+    const pic = isPicture(f); // a picture opens, to mark an area of it (and to remove it there); anything else just leaves
+    chip.type = 'button'; chip.className = pic ? 'chip pic' : 'chip'; chip.textContent = f.name; chip.title = pic ? `Open ${f.name}` : `Remove ${f.name}`;
+    chip.onclick = pic ? () => openMark(f) : () => unpend(f);
     box.append(chip);
   }
   box.hidden = !pending.length;
   document.body.dataset.files = pending.length ? 'on' : ''; // with a file waiting there is something to send
 }
+const unpend = (f) => { pending = pending.filter((p) => p !== f); showPending(); };
+/** What is waiting, taken to go with a message. */
+function takePending() { const files = pending; pending = []; showPending(); return files; }
 function addFiles(list) {
   for (const f of list ?? []) {
     if (f.size > MAX_FILE) line('error', `${f.name} is too large to send (30 MB at most).`);
@@ -188,6 +192,71 @@ $('files').addEventListener('change', () => { addFiles($('files').files); $('fil
 document.addEventListener?.('paste', (e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length && !call.on) { e.preventDefault(); addFiles(files); } });
 document.addEventListener?.('dragover', (e) => e.preventDefault());
 document.addEventListener?.('drop', (e) => { e.preventDefault(); if (!call.on) addFiles(e.dataTransfer?.files); });
+
+// ---------- asking about an area: a waiting picture opens over the page; a line drawn round part of it, with a finger
+// or the Pencil, makes that part a second picture, which waits beside the first and is told to the agent as its area ----------
+const SIDE = 2048; // the longest side, in pixels, of what is drawn on and of what is cut out
+const isPicture = (f) => attachmentKind(f) === 'image' && !f.note;
+let marking = null; // the picture that is open: { file, img, points (fractions of it), drawing }
+function paintMark() {
+  const c = $('mark-pic'), g = c.getContext('2d'), { img, points } = marking;
+  g.drawImage(img, 0, 0, c.width, c.height);
+  if (points.length < 2) return;
+  g.lineWidth = Math.max(3, c.width / 160); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = '#78ffe2';
+  g.beginPath();
+  points.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p.x * c.width, p.y * c.height));
+  g.stroke();
+}
+async function openMark(file) {
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) return line('error', `Couldn't open ${file.name}.`);
+  if (!pending.includes(file)) return void img.close?.(); // sent meanwhile
+  marking = { file, img, points: [], drawing: false };
+  const c = $('mark-pic'), k = Math.min(1, SIDE / Math.max(img.width, img.height));
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  $('mark-ask').disabled = true;
+  $('mark').hidden = false;
+  paintMark();
+}
+function closeMark() { marking?.img.close?.(); marking = null; $('mark').hidden = true; }
+const spot = (e) => { const r = $('mark-pic').getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+$('mark-pic').addEventListener('pointerdown', (e) => {
+  if (!marking) return;
+  e.preventDefault();
+  $('mark-pic').setPointerCapture?.(e.pointerId);
+  Object.assign(marking, { drawing: true, points: [spot(e)] }); // a new line takes the last one's place
+  $('mark-ask').disabled = true;
+  paintMark();
+});
+$('mark-pic').addEventListener('pointermove', (e) => { if (marking?.drawing) { marking.points.push(spot(e)); paintMark(); } });
+const lift = (e) => {
+  if (!marking?.drawing) return;
+  marking.drawing = false; marking.points.push(spot(e));
+  $('mark-ask').disabled = !areaOf(marking.points, marking.img);
+  paintMark();
+};
+$('mark-pic').addEventListener('pointerup', lift);
+$('mark-pic').addEventListener('pointercancel', lift);
+$('mark-close').addEventListener('click', closeMark);
+$('mark-remove').addEventListener('click', () => { const f = marking?.file; closeMark(); if (f) unpend(f); });
+$('mark-ask').addEventListener('click', async () => {
+  const m = marking, a = m && areaOf(m.points, m.img);
+  if (!a) return;
+  const c = document.createElement('canvas'), k = Math.min(1, SIDE / Math.max(a.w, a.h));
+  c.width = Math.round(a.w * k); c.height = Math.round(a.h * k);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); // a see-through picture gets paper behind it, not black
+  g.drawImage(m.img, a.x, a.y, a.w, a.h, 0, 0, c.width, c.height);
+  const cut = await new Promise((done) => c.toBlob(done, 'image/jpeg', 0.9));
+  closeMark();
+  if (!cut) return line('error', `Couldn't mark an area of ${m.file.name}.`);
+  const at = pending.indexOf(m.file);
+  if (at < 0) return;
+  const area = new File([cut], `${m.file.name.replace(/\.[^.]+$/, '')} (area).jpg`, { type: 'image/jpeg' });
+  area.note = `The area I marked in ${m.file.name}:`;
+  pending.splice(at + 1, 0, area); // beside its picture, so the agent sees the whole and then the part
+  showPending();
+});
 
 // Everything stops: her voice, the microphone, the turn. Talk begins again.
 function halt() {
@@ -326,7 +395,7 @@ function onVoice(m) {
     $('hearing').textContent = '';
     const text = m.text.trim();
     if (state === 'listening') {
-      if (text) send(text);
+      if (text) send(text, takePending()); // what was waiting goes with what was said
       else { const was = live; live = false; setState('idle', was ? 'Tap Talk to go on' : "I didn't hear anything"); }
     } else if (live && state !== 'idle') overhear(); // the recording under her voice ran out: keep an ear open
   } else if (m.t === 'spoken') { talking = false; settle(); }
@@ -353,7 +422,8 @@ const overhear = () => voice('listen', { locale: locale(), auto: true, barge: tr
 
 $('mic').addEventListener('click', () => {
   if (call.on) return call.stop();
-  if (state === 'idle' && hasVoiceKey) return void placeCall();
+  // With a file waiting, Talk hears the question about it: a call has nowhere to put a file.
+  if (state === 'idle' && hasVoiceKey && !pending.length) return void placeCall();
   if (state === 'idle') { live = true; hear(); }
   // Done talking, without waiting for the pause to be noticed. With nothing said, the conversation ends.
   else if (state === 'listening') { $('status').textContent = 'Sending'; voice('stop_listening').catch(() => halt()); }
@@ -366,7 +436,7 @@ $('type').addEventListener('submit', (e) => {
   $('typed').blur();
   // In a call, what you type is handed to her as a line to answer.
   if (call.on) { if (text.trim()) { line('you', text.trim()); call.note(text.trim()); } }
-  else if (state === 'idle') { const files = pending; pending = []; showPending(); send(text, files); }
+  else if (state === 'idle') send(text, takePending());
 });
 $('ask-yes').addEventListener('click', () => { if (asking) chat?.answer(asking, true); closeAsk(); });
 $('ask-no').addEventListener('click', () => { if (asking) chat?.answer(asking, false); closeAsk(); });

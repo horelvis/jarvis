@@ -10,15 +10,18 @@ const until = async (ok, ms = 3000) => { for (const t0 = Date.now(); !ok() && Da
 
 // ---------- the page ----------
 const els = {};
+// A canvas that draws nothing, and gives back a picture of it when asked.
+const ink = new Proxy({}, { get: () => () => {}, set: () => true });
 const el = (id) => els[id] ??= {
-  id, textContent: '', value: '', hidden: id === 'ask' || id === 'settings', className: '', dataset: {}, disabled: false, placeholder: '',
+  id, textContent: '', value: '', hidden: id === 'ask' || id === 'settings' || id === 'mark', className: '', dataset: {}, disabled: false, placeholder: '',
   children: [], listeners: {}, scrollTop: 0, scrollHeight: 0,
   addEventListener(type, f) { this.listeners[type] = f; }, remove() { delete els[id]; }, append(c) { this.children.push(c); },
   replaceChildren() { this.children = []; }, blur() {},
+  ...(id === 'mark-pic' ? { getContext: () => ink, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }), setPointerCapture() {} } : {}),
 };
 globalThis.document = {
   getElementById: (id) => (id === 'hint' && !els.hint ? null : el(id)),
-  createElement: () => ({ className: '', textContent: '', style: {} }),
+  createElement: () => ({ className: '', textContent: '', style: {}, getContext: () => ink, toBlob: (done) => done(new Blob(['the area'], { type: 'image/jpeg' })) }),
   body: { dataset: {} },
 };
 const saved = new Map(Object.entries({ 'jarvis.agent': 'agent_1', 'jarvis.environment': 'env_1' }));
@@ -467,6 +470,55 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   type('And this?');
   assert.ok(await until(() => api.messages.at(-1).content[0].text === 'And this?'));
   assert.equal(api.files.length, 1, 'nothing more went up');
+}
+
+// ---------- asking about an area: a picture opens, a line round part of it, and the question is said ----------
+{
+  if (state() !== 'idle/Talk') el('mic').listeners.click(); // quiet her
+  api.onSend = answering('A paw.');
+  globalThis.createImageBitmap = async () => ({ width: 1000, height: 500, close() {} });
+  const chips = () => el('pending').children.map((c) => c.textContent);
+  el('files').files = [new File(['not really a png'], 'cat.png', { type: 'image/png' })];
+  el('files').listeners.change();
+  el('pending').children[0].onclick(); // a picture opens rather than leaving
+  assert.ok(await until(() => el('mark').hidden === false));
+  assert.deepEqual(chips(), ['cat.png']);
+  assert.equal(el('mark-ask').disabled, true, 'nothing marked yet');
+  const pic = el('mark-pic'), at = (x, y) => ({ pointerId: 1, clientX: x, clientY: y, preventDefault() {} });
+  pic.listeners.pointerdown(at(500, 250)); pic.listeners.pointerup(at(502, 250));
+  assert.equal(el('mark-ask').disabled, true, 'a tap marks nothing');
+  pic.listeners.pointerdown(at(200, 100)); pic.listeners.pointermove(at(600, 100)); pic.listeners.pointermove(at(600, 400)); pic.listeners.pointerup(at(200, 400));
+  assert.equal(el('mark-ask').disabled, false);
+  el('mark-ask').listeners.click();
+  assert.ok(await until(() => chips().length === 2));
+  assert.deepEqual(chips(), ['cat.png', 'cat (area).jpg'], 'the area waits beside its picture');
+  assert.equal(el('mark').hidden, true);
+  // With something waiting, Talk hears the question (even with a call's key saved) and the files go with it.
+  const did = (name) => api.voice.filter(([c]) => c === name);
+  const calls = did('live_open').length, files = api.files.length;
+  el('mic').listeners.click();
+  assert.ok(await until(() => state() === 'listening/Done'));
+  assert.equal(did('live_open').length, calls, 'no call');
+  api.hear({ t: 'final', text: 'what is this' });
+  assert.ok(await until(() => lines().includes('jarvis: A paw.')), lines().slice(-3).join(' | '));
+  assert.equal(el('pending').hidden, true);
+  assert.equal(api.files.length, files + 2);
+  assert.ok(api.files.at(-1).includes('the area') && api.files.at(-1).includes('filename="cat (area).jpg"'));
+  assert.deepEqual(api.messages.at(-1).content, [
+    { type: 'image', source: { type: 'file', file_id: `file_${files + 1}` } },
+    { type: 'text', text: 'The area I marked in cat.png:' },
+    { type: 'image', source: { type: 'file', file_id: `file_${files + 2}` } },
+    { type: 'text', text: 'what is this' },
+  ]);
+  if (state() !== 'idle/Talk') el('mic').listeners.click();
+  // A picture opened and removed there goes nowhere.
+  el('files').files = [new File(['x'], 'dog.png', { type: 'image/png' })];
+  el('files').listeners.change();
+  el('pending').children[0].onclick();
+  assert.ok(await until(() => el('mark').hidden === false));
+  el('mark-remove').listeners.click();
+  assert.equal(el('mark').hidden, true);
+  assert.equal(el('pending').hidden, true);
 }
 
 console.log('iospage: ok');
