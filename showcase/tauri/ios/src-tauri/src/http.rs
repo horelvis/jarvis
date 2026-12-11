@@ -4,10 +4,13 @@
 //!
 //! `http_fetch` answers at once and the response follows on the channel, so a session's event stream arrives as it
 //! is written: {t:'head', status, headers} → {t:'chunk', bytes}… → {t:'end'}, or {t:'error', message}.
+//! A request's body is words (`body`) or, for a file on its way up, bytes as base64 (`bytes`).
 //! `http_abort` drops a request the page gave up on (the page's fetch in showcase/ios/native-fetch.mjs).
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
+
+use base64::Engine;
 
 use serde_json::{json, Value};
 use tauri::ipc::Channel;
@@ -35,6 +38,16 @@ pub fn method_ok(method: &str) -> bool {
     METHODS.contains(&method)
 }
 
+/// What a request carries: the page's words as they are, or the bytes it sent as base64 (a form with a file in it).
+pub fn body_of(body: Option<String>, bytes: Option<String>) -> Result<Option<Vec<u8>>, String> {
+    match (body, bytes) {
+        (Some(_), Some(_)) => Err("A request has one body".into()),
+        (Some(body), None) => Ok(Some(body.into_bytes())),
+        (None, Some(bytes)) => base64::engine::general_purpose::STANDARD.decode(bytes).map(Some).map_err(|_| "The file didn't arrive whole".into()),
+        (None, None) => Ok(None),
+    }
+}
+
 /// Requests in flight, by the id the page gave them.
 #[derive(Default)]
 pub struct Requests(Mutex<HashMap<String, tauri::async_runtime::JoinHandle<()>>>);
@@ -59,6 +72,7 @@ pub async fn http_fetch<R: Runtime>(
     url: String,
     headers: HashMap<String, String>,
     body: Option<String>,
+    bytes: Option<String>,
     channel: Channel<Value>,
 ) -> Result<(), String> {
     if !url_ok(&url) {
@@ -67,6 +81,7 @@ pub async fn http_fetch<R: Runtime>(
     if !method_ok(&method) {
         return Err(format!("Jarvis doesn't send {method} requests"));
     }
+    let body = body_of(body, bytes)?;
     let key = app.voice().secret("anthropic").await?.ok_or("No Anthropic API key is saved (add it in Settings)")?;
     let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
     let mut request = client.request(method, &url).header("x-api-key", key);
@@ -148,5 +163,15 @@ mod tests {
         for m in ["PUT", "PATCH", "CONNECT", "get", ""] {
             assert!(!method_ok(m), "{m:?}");
         }
+    }
+
+    #[test]
+    fn words_or_bytes_never_both() {
+        assert_eq!(body_of(None, None), Ok(None));
+        assert_eq!(body_of(Some("{\"a\":1}".into()), None), Ok(Some(b"{\"a\":1}".to_vec())));
+        // "AP8QgA==" is the bytes 00 ff 10 80: not text, and they arrive as they left.
+        assert_eq!(body_of(None, Some("AP8QgA==".into())), Ok(Some(vec![0x00, 0xff, 0x10, 0x80])));
+        assert!(body_of(None, Some("not base64!".into())).is_err());
+        assert!(body_of(Some("a".into()), Some("AP8QgA==".into())).is_err());
     }
 }

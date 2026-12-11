@@ -72,6 +72,17 @@ body[data-call="on"]:not([data-history="on"]) .log { visibility: hidden; }
   border: 1px solid var(--line-hi); border-radius: 28px; background: var(--panel);
 }
 .type:focus-within { border-color: var(--accent); }
+/* A file for the agent: a plus at the start of the bar. What is picked waits above it, each a pill that a tap takes back. */
+.clip { position: relative; flex: none; width: 44px; height: 44px; margin-left: -12px; border-radius: 50%; font-size: 0; line-height: 0; color: var(--ink-2); }
+.clip::before, .clip::after { content: ""; position: absolute; top: 50%; left: 50%; width: 18px; height: 2px; margin: -1px 0 0 -9px; border-radius: 1px; background: currentColor; }
+.clip::after { transform: rotate(90deg); }
+body[data-call="on"] .clip, body[data-call="on"] .files { display: none; }
+.files { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; }
+.chip { min-height: 36px; max-width: 100%; padding: 0 14px; border: 1px solid var(--line-hi); border-radius: var(--pill); background: var(--panel); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip::after { content: "  ×"; color: var(--ink-3); }
+/* With a file waiting there is something to send, words or not. */
+body[data-files="on"] .type input:placeholder-shown ~ .send { display: block; }
+body[data-files="on"][data-state="idle"] .type .mic { display: none; }
 .type input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; background: none; outline: none; font-size: 16px; -webkit-user-select: text; user-select: text; }
 .type input::placeholder, .sheet input::placeholder { color: var(--ink-3); }
 /* The call button, at the end of the message bar: a handset to call, a handset laid down to hang up. Its words (Talk, End...) stay as its name
