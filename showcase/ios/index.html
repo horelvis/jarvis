@@ -101,12 +101,20 @@
         <input id="s-key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="sk-ant-…">
         <small id="s-key-note">Kept in this device's Keychain. It's never shown again.</small>
       </label>
+      <!-- With the key in, the agent and the environment can be chosen by name: the list opens under the fields. -->
       <label>Agent id
-        <input id="s-agent" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="agent_…">
+        <span class="row">
+          <input id="s-agent" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="agent_…">
+          <button class="quiet" id="s-pick-agent" type="button">Choose</button>
+        </span>
       </label>
       <label>Environment id
-        <input id="s-environment" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="env_…">
+        <span class="row">
+          <input id="s-environment" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="env_…">
+          <button class="quiet" id="s-pick-environment" type="button">Choose</button>
+        </span>
       </label>
+      <div class="pick" id="s-pick"></div>
       <label>Vault ids (optional)
         <input id="s-vaults" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="vlt_…, vlt_…">
       </label>

@@ -146,9 +146,9 @@ body:not([data-state="idle"]):not([data-call="on"]) .type { border-color: transp
 .sheet input { display: block; width: 100%; height: 46px; margin-top: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 16px; -webkit-user-select: text; user-select: text; }
 .sheet small { display: block; margin-top: 6px; color: var(--ink-3); font-size: 12px; }
 .sheet .wide { display: block; width: calc(100% - 2 * var(--gut)); margin-bottom: 18px; }
-.sheet .paste .row { display: flex; align-items: center; gap: 4px; }
-.sheet .paste input { flex: 1 1 0; min-width: 0; }
-.sheet .paste .quiet { flex: none; margin-top: 6px; }
+.sheet label .row { display: flex; align-items: center; gap: 4px; }
+.sheet label .row input { flex: 1 1 0; min-width: 0; }
+.sheet label .row .quiet { flex: none; margin-top: 6px; }
 .sheet details { margin-bottom: 16px; }
 .sheet summary { padding: 10px 0; color: var(--ink-2); font-size: 13px; text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line-hi); cursor: pointer; }
 .sheet details .note { margin-top: 8px; }
@@ -176,3 +176,6 @@ body:not([data-state="idle"]):not([data-call="on"]) .type { border-color: transp
 .talk::after { content: attr(data-when); display: block; margin-top: 4px; color: var(--ink-3); font-size: 12px; }
 .talk.here { color: var(--accent); }
 body[data-call="on"] #open-talks { display: none; }
+/* The agents or environments to choose from, under their fields. */
+.pick { margin-bottom: 16px; }
+.pick:empty { display: none; }

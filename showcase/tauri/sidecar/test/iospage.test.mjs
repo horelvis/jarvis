@@ -56,6 +56,8 @@ async function invoke(cmd, a = {}) {
   const u = new URL(a.url), ch = a.channel, id = u.pathname.match(/\/v1\/sessions\/([^/]+)/)?.[1];
   api.requests.push(`${a.method} ${u.pathname}`);
   queueMicrotask(() => {
+    if (a.method === 'GET' && u.pathname === '/v1/agents') return api.listFails ? reply(ch, 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) : reply(ch, 200, { data: [{ id: 'agent_7', name: 'My agent' }, { id: 'agent_8', name: 'Inbox' }], next_page: null });
+    if (a.method === 'GET' && u.pathname === '/v1/environments') return reply(ch, 200, { data: [{ id: 'env_9', name: 'Sandbox' }], next_page: null });
     if (a.method === 'GET' && u.pathname.startsWith('/v1/agents/')) return reply(ch, 200, { id: 'agent_1', name: 'My agent' });
     if (a.method === 'POST' && u.pathname === '/v1/sessions') {
       const session = `sesn_${++api.n}`;
@@ -582,6 +584,36 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   el('talks-close').listeners.click();
   assert.equal(el('talks').hidden, true);
   api.listFails = false;
+}
+
+// ---------- choosing the agent and the environment by name, with a key typed or saved ----------
+{
+  const picks = () => el('s-pick').children.map((r) => r.textContent);
+  el('open-settings').listeners.click();
+  api.secrets.length = 0;
+  await el('s-pick-agent').listeners.click();
+  assert.deepEqual(picks(), ['My agent · agent_7', 'Inbox · agent_8'], el('s-result').textContent);
+  assert.equal(api.secrets.length, 0, 'the saved key is used as it is');
+  el('s-pick').children[1].onclick();
+  assert.equal(el('s-agent').value, 'agent_8');
+  assert.deepEqual(picks(), [], 'chosen: the list is put away');
+  assert.equal(saved.get('jarvis.agent'), 'agent_7', 'nothing is saved until Save');
+  // A key just typed is kept first: the page can only ask with the one in the Keychain.
+  el('s-key').value = 'sk-ant-typed';
+  await el('s-pick-environment').listeners.click();
+  assert.deepEqual(api.secrets, [{ name: 'anthropic', value: 'sk-ant-typed' }]);
+  assert.equal(el('s-key').value, '');
+  assert.deepEqual(picks(), ['Sandbox · env_9']);
+  el('s-pick').children[0].onclick();
+  assert.equal(el('s-environment').value, 'env_9');
+  // A key that is refused: it says so, and no list.
+  api.listFails = true;
+  await el('s-pick-agent').listeners.click();
+  assert.deepEqual(picks(), []);
+  assert.match(el('s-result').textContent, /^Couldn't list your agents/);
+  assert.equal(el('s-result').className, 'result bad');
+  api.listFails = false;
+  el('close-settings').listeners.click();
 }
 
 console.log('iospage: ok');
