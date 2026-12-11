@@ -124,7 +124,7 @@ body[data-call="on"] .mic:active { transform: translateX(calc(-100cqw + 44px)) s
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4.5c.3 0 .6.1.8.3l6 6a1.1 1.1 0 1 1-1.6 1.6L13.1 8.3V18.4a1.1 1.1 0 1 1-2.2 0V8.3L6.8 12.4a1.1 1.1 0 1 1-1.6-1.6l6-6c.2-.2.5-.3.8-.3z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4.5c.3 0 .6.1.8.3l6 6a1.1 1.1 0 1 1-1.6 1.6L13.1 8.3V18.4a1.1 1.1 0 1 1-2.2 0V8.3L6.8 12.4a1.1 1.1 0 1 1-1.6-1.6l6-6c.2-.2.5-.3.8-.3z'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .type input:placeholder-shown ~ .send { display: none; }
-body[data-state="idle"] .type input:not(:placeholder-shown) ~ .mic { display: none; }
+body[data-state="idle"] .type #typed:not(:placeholder-shown) ~ .mic { display: none; }
 /* While the agent conversation is taking a turn there is nothing to write to; in a call a line can be handed to her. */
 body:not([data-state="idle"]):not([data-call="on"]) .type > :not(.mic) { display: none; }
 body:not([data-state="idle"]):not([data-call="on"]) .type { border-color: transparent; background: none; padding-left: 6px; }

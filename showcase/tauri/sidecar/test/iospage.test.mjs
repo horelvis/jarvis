@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { linkFor, linkText } from '../cloudlink.mjs';
 
 // The iOS page itself (showcase/ios/app.mjs) in a fake page: a fake DOM, a fake Tauri whose http_fetch plays the
@@ -427,6 +428,16 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   await pause();
   assert.match(lines().at(-1), /^error: Grok Voice refused the key/);
   assert.equal(state(), 'idle/Talk');
+}
+
+// ---------- the bar's buttons follow the message field alone ----------
+// Talk and Send swap on whether something is typed (:placeholder-shown). The file picker is an input in the same bar
+// and never shows a placeholder: a rule about any input there would take it for typed words, and hide Talk for good.
+{
+  const css = readFileSync(new URL('../../../ios/ios.css', import.meta.url), 'utf8');
+  const rules = css.match(/[^{}]*:placeholder-shown[^{}]*\{/g) ?? [];
+  assert.ok(rules.some((r) => /~ \.mic/.test(r)) && rules.some((r) => /~ \.send/.test(r)), 'the rules this is about are still there');
+  for (const r of rules.filter((r) => /:not\(:placeholder-shown\)/.test(r))) assert.match(r, /#typed:not\(:placeholder-shown\)/, r.trim());
 }
 
 // ---------- a picture and a question: the file goes up, then the message names it ----------
