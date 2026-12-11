@@ -1,5 +1,12 @@
 // The parts of the iOS page that don't touch the screen (tested in sidecar/test/iosapp.test.mjs).
 
+/** 'iPad' or 'iPhone': the device the page is on, for the words it uses and what the agent is told. A large iPad
+ *  may say it is a Mac (it asks for desktop pages); what tells them apart is the touch screen. */
+export function device(nav = globalThis.navigator) {
+  const ua = String(nav?.userAgent ?? '');
+  return /iPad/.test(ua) || (/Macintosh/.test(ua) && nav?.maxTouchPoints > 1) ? 'iPad' : 'iPhone';
+}
+
 /** A reply as it should be read aloud: the words, without Markdown marks, code blocks or web addresses. */
 export function speakable(text) {
   const lines = String(text ?? '')
