@@ -457,6 +457,18 @@ const file = (name, type, text = 'x') => new File([text], name, { type });
   assert.deepEqual(await c.say('What is this?', { files: [file('cat.png', 'image/png')] }), { ok: false, error: 'The Anthropic API key was refused (check it in Settings)' });
   c.close();
 }
+{ // stopped while a file is on its way up: the message never goes
+  const client = withFiles(fakeClient({ onSend: turn('never') }));
+  let arrived; client.files.upload = () => new Promise((r) => { arrived = () => r({ id: 'file_1' }); });
+  const { c } = chat(client);
+  const said = c.say('What is this?', { files: [file('cat.png', 'image/png')] });
+  await until(() => arrived);
+  c.stop(); arrived();
+  assert.deepEqual(await said, { ok: false, error: 'Stopped' });
+  await pause();
+  assert.deepEqual(userMessages(client), [], 'nothing for the agent to answer unseen');
+  c.close();
+}
 { // no files, as before: the words alone, and nothing uploaded
   const client = withFiles(fakeClient({ onSend: turn('Hi there') }));
   const { c } = chat(client);

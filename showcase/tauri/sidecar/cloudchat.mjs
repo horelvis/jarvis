@@ -187,6 +187,7 @@ export function cloudChat(opts) {
       }
       if (t.interrupted) return end(t, { ok: false, error: 'Stopped' }); // stopped before there was anything to interrupt
       if (t.files.length && !t.over) await attach(t);
+      if (t.interrupted && !t.over) return end(t, { ok: false, error: 'Stopped' }); // stopped while a file was on its way up
       if (!t.over) await follow(t);
     } catch (e) {
       const status = e?.status;

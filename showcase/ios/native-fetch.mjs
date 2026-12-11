@@ -18,6 +18,15 @@ export function nativeFetch({ invoke, Channel }) {
     const id = `r${Date.now().toString(36)}-${++n}`;
     const headers = {};
     new Headers(init.headers ?? {}).forEach((value, name) => { headers[name] = value; });
+    // A body that isn't words (a form with a file in it) goes as its bytes, under the content type the form gives
+    // itself (its boundary); Rust puts them back together.
+    let bytes = null;
+    if (init.body != null && typeof init.body !== 'string') {
+      const form = new Response(init.body), type = form.headers.get('content-type');
+      if (type && !headers['content-type']) headers['content-type'] = type;
+      bytes = base64(new Uint8Array(await form.arrayBuffer()));
+      if (signal?.aborted) throw abortError();
+    }
     const drop = () => { invoke('http_abort', { id }).catch(() => {}); };
 
     // over: the body is finished one way or another; anything Rust still sends is ignored.
@@ -35,16 +44,6 @@ export function nativeFetch({ invoke, Channel }) {
       else if (m.t === 'error') fail(new TypeError(m.message || 'The connection failed'));
     };
     signal?.addEventListener('abort', () => { drop(); fail(abortError()); }, { once: true });
-
-    // A body that isn't words (a form with a file in it) goes as its bytes, under the content type the form gives
-    // itself (its boundary); Rust puts them back together.
-    let bytes = null;
-    if (init.body != null && typeof init.body !== 'string') {
-      const form = new Response(init.body), type = form.headers.get('content-type');
-      if (type && !headers['content-type']) headers['content-type'] = type;
-      bytes = base64(new Uint8Array(await form.arrayBuffer()));
-      if (signal?.aborted) throw abortError();
-    }
 
     invoke('http_fetch', {
       id, method: String(init.method ?? 'GET').toUpperCase(), url: String(input?.url ?? input), headers,

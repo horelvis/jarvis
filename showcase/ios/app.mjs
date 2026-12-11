@@ -155,6 +155,7 @@ async function send(text, files = []) {
   if (!result.ok && result.error !== 'Stopped' && result.error !== 'Closed') {
     live = false; // something is wrong: don't go on listening as if it weren't
     line('error', result.error);
+    if (/^Couldn't send /.test(result.error)) addFiles(files); // they never left: there to try again
     // The session can't go on (gone, ended, over its cap): the next thing said starts another.
     if (/session (is gone|ended|failed)|spend cap/i.test(result.error)) forget();
   }
@@ -184,7 +185,7 @@ function addFiles(list) {
 }
 $('attach').addEventListener('click', () => $('files').click());
 $('files').addEventListener('change', () => { addFiles($('files').files); $('files').value = ''; });
-document.addEventListener?.('paste', (e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length) { e.preventDefault(); addFiles(files); } });
+document.addEventListener?.('paste', (e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length && !call.on) { e.preventDefault(); addFiles(files); } });
 document.addEventListener?.('dragover', (e) => e.preventDefault());
 document.addEventListener?.('drop', (e) => { e.preventDefault(); if (!call.on) addFiles(e.dataTransfer?.files); });
 
