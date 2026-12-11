@@ -168,3 +168,11 @@ body:not([data-state="idle"]):not([data-call="on"]) .type { border-color: transp
 }
 
 @media (prefers-reduced-motion: reduce) { .mic { transition: none; } .mic:active { transform: none; } }
+
+/* The agent's conversations: a row each, its name and when it last moved; the one on the page is marked. */
+.talks { margin-inline: var(--gut); }
+.talks .wide { width: 100%; }
+.talk { display: block; width: 100%; padding: 14px 4px; border-top: 1px solid var(--line); text-align: left; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk::after { content: attr(data-when); display: block; margin-top: 4px; color: var(--ink-3); font-size: 12px; }
+.talk.here { color: var(--accent); }
+body[data-call="on"] #open-talks { display: none; }

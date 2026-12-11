@@ -30,7 +30,10 @@ dropped): `cloudchat.mjs` uploads each one first (the Files API) and names it in
 the agent to read there, anything else put in its sandbox; a file leaves the page as bytes (`bytes` in `http_fetch`). A waiting picture opens when tapped, to ask about an
 area of it: a line drawn round a part (a finger or the Pencil; `areaOf` in `logic.mjs` is its box) cuts that part out as a
 second picture, sent after the whole one with a note saying what it is, and with a file waiting Talk hears the question
-instead of calling. With an xAI key saved, Talk is a live call instead (`showcase/ios/live.mjs`): speech
+instead of calling. Conversations (the page's header) lists the agent's sessions
+(`sidecar/cloudtalks.mjs`, free of Node built-ins too), wherever they began: this device, another, a cloud agent sent
+from the desktop. One opens with what was said in it and the next message goes there; a new one is named by its first
+words. Only sessions started with the same vaults are listed, so each person's code shows their own. With an xAI key saved, Talk is a live call instead (`showcase/ios/live.mjs`): speech
 to speech with Grok Voice over the desktop's own adapter (`sidecar/realtime.mjs`, with `livecore.mjs` and
 `livecards.mjs`, all three free of Node built-ins too). The page speaks the protocol; the plugin's `LiveCall.swift`
 carries it: a socket only to the addresses in `LIVE` (`plugin-voice/src/lib.rs`), signed in Rust, the microphone straight
