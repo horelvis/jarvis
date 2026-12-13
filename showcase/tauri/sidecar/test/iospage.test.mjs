@@ -10,15 +10,18 @@ const until = async (ok, ms = 3000) => { for (const t0 = Date.now(); !ok() && Da
 
 // ---------- the page ----------
 const els = {};
+// A canvas that draws nothing, and gives back a picture of it when asked.
+const ink = new Proxy({}, { get: () => () => {}, set: () => true });
 const el = (id) => els[id] ??= {
-  id, textContent: '', value: '', hidden: id === 'ask' || id === 'settings', className: '', dataset: {}, disabled: false, placeholder: '',
+  id, textContent: '', value: '', hidden: id === 'ask' || id === 'settings' || id === 'mark' || id === 'talks', className: '', dataset: {}, disabled: false, placeholder: '',
   children: [], listeners: {}, scrollTop: 0, scrollHeight: 0,
   addEventListener(type, f) { this.listeners[type] = f; }, remove() { delete els[id]; }, append(c) { this.children.push(c); },
   replaceChildren() { this.children = []; }, blur() {},
+  ...(id === 'mark-pic' ? { getContext: () => ink, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 500 }), setPointerCapture() {} } : {}),
 };
 globalThis.document = {
   getElementById: (id) => (id === 'hint' && !els.hint ? null : el(id)),
-  createElement: () => ({ className: '', textContent: '', style: {} }),
+  createElement: () => ({ className: '', textContent: '', style: {}, dataset: {}, getContext: () => ink, toBlob: (done) => done(new Blob(['the area'], { type: 'image/jpeg' })) }),
   body: { dataset: {} },
 };
 const saved = new Map(Object.entries({ 'jarvis.agent': 'agent_1', 'jarvis.environment': 'env_1' }));
@@ -29,7 +32,7 @@ Object.defineProperty(globalThis, 'localStorage', {
 
 // ---------- Rust's side: the voice plugin and the Anthropic API ----------
 const enc = (s) => [...new TextEncoder().encode(s)];
-const api = { files: [], messages: [], requests: [], sessions: new Map(), n: 0, onSend: () => {}, secrets: [], scan: '', voice: [], sent: [], hear: () => {} };
+const api = { listed: [], listFails: false, files: [], messages: [], requests: [], sessions: new Map(), n: 0, onSend: () => {}, secrets: [], scan: '', voice: [], sent: [], hear: () => {} };
 const reply = (ch, status, body) => {
   ch.onmessage({ t: 'head', status, headers: { 'content-type': 'application/json' } });
   ch.onmessage({ t: 'chunk', bytes: enc(JSON.stringify(body)) });
@@ -56,8 +59,15 @@ async function invoke(cmd, a = {}) {
     if (a.method === 'GET' && u.pathname.startsWith('/v1/agents/')) return reply(ch, 200, { id: 'agent_1', name: 'My agent' });
     if (a.method === 'POST' && u.pathname === '/v1/sessions') {
       const session = `sesn_${++api.n}`;
-      api.sessions.set(session, { history: [], streams: [] });
+      const made = JSON.parse(a.body);
+      api.sessions.set(session, { history: [], streams: [], title: made.title ?? null, vaults: made.vault_ids ?? [] });
       return reply(ch, 200, { id: session });
+    }
+    if (a.method === 'GET' && u.pathname === '/v1/sessions') {
+      if (api.listFails) return reply(ch, 500, { type: 'error', error: { type: 'api_error', message: 'Overloaded' } });
+      api.listed.push(u.searchParams.get('agent_id'));
+      const data = [...api.sessions].reverse().map(([sid, x]) => ({ id: sid, type: 'session', title: x.title, status: 'idle', created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z', vault_ids: x.vaults }));
+      return reply(ch, 200, { data, next_page: null });
     }
     if (a.method === 'POST' && u.pathname === '/v1/files') { api.files.push(Buffer.from(a.bytes, 'base64')); return reply(ch, 200, { id: `file_${api.files.length}`, type: 'file' }); }
     const s = api.sessions.get(id);
@@ -467,6 +477,111 @@ assert.ok(await until(() => lines().includes('jarvis: Still here')), 'the conver
   type('And this?');
   assert.ok(await until(() => api.messages.at(-1).content[0].text === 'And this?'));
   assert.equal(api.files.length, 1, 'nothing more went up');
+}
+
+// ---------- asking about an area: a picture opens, a line round part of it, and the question is said ----------
+{
+  if (state() !== 'idle/Talk') el('mic').listeners.click(); // quiet her
+  api.onSend = answering('A paw.');
+  globalThis.createImageBitmap = async () => ({ width: 1000, height: 500, close() {} });
+  const chips = () => el('pending').children.map((c) => c.textContent);
+  el('files').files = [new File(['not really a png'], 'cat.png', { type: 'image/png' })];
+  el('files').listeners.change();
+  el('pending').children[0].onclick(); // a picture opens rather than leaving
+  assert.ok(await until(() => el('mark').hidden === false));
+  assert.deepEqual(chips(), ['cat.png']);
+  assert.equal(el('mark-ask').disabled, true, 'nothing marked yet');
+  const pic = el('mark-pic'), at = (x, y) => ({ pointerId: 1, clientX: x, clientY: y, preventDefault() {} });
+  pic.listeners.pointerdown(at(500, 250)); pic.listeners.pointerup(at(502, 250));
+  assert.equal(el('mark-ask').disabled, true, 'a tap marks nothing');
+  pic.listeners.pointerdown(at(200, 100)); pic.listeners.pointermove(at(600, 100)); pic.listeners.pointermove(at(600, 400)); pic.listeners.pointerup(at(200, 400));
+  assert.equal(el('mark-ask').disabled, false);
+  el('mark-ask').listeners.click();
+  assert.ok(await until(() => chips().length === 2));
+  assert.deepEqual(chips(), ['cat.png', 'cat (area).jpg'], 'the area waits beside its picture');
+  assert.equal(el('mark').hidden, true);
+  // With something waiting, Talk hears the question (even with a call's key saved) and the files go with it.
+  const did = (name) => api.voice.filter(([c]) => c === name);
+  const calls = did('live_open').length, files = api.files.length;
+  el('mic').listeners.click();
+  assert.ok(await until(() => state() === 'listening/Done'));
+  assert.equal(did('live_open').length, calls, 'no call');
+  api.hear({ t: 'final', text: 'what is this' });
+  assert.ok(await until(() => lines().includes('jarvis: A paw.')), lines().slice(-3).join(' | '));
+  assert.equal(el('pending').hidden, true);
+  assert.equal(api.files.length, files + 2);
+  assert.ok(api.files.at(-1).includes('the area') && api.files.at(-1).includes('filename="cat (area).jpg"'));
+  assert.deepEqual(api.messages.at(-1).content, [
+    { type: 'image', source: { type: 'file', file_id: `file_${files + 1}` } },
+    { type: 'text', text: 'The area I marked in cat.png:' },
+    { type: 'image', source: { type: 'file', file_id: `file_${files + 2}` } },
+    { type: 'text', text: 'what is this' },
+  ]);
+  if (state() !== 'idle/Talk') el('mic').listeners.click();
+  // A picture opened and removed there goes nowhere.
+  el('files').files = [new File(['x'], 'dog.png', { type: 'image/png' })];
+  el('files').listeners.change();
+  el('pending').children[0].onclick();
+  assert.ok(await until(() => el('mark').hidden === false));
+  el('mark-remove').listeners.click();
+  assert.equal(el('mark').hidden, true);
+  assert.equal(el('pending').hidden, true);
+}
+
+// ---------- conversations: the agent's sessions in a list; one opens with what was said, and goes on from there ----------
+{
+  const rows = () => el('talks-list').children.map((r) => `${r.className}: ${r.textContent}`);
+  if (state() !== 'idle/Talk') el('mic').listeners.click();
+  el('s-new').listeners.click();
+  api.onSend = answering('Monday first.');
+  type('Plan my week, starting with the hardest thing and leaving Friday free');
+  assert.ok(await until(() => lines().at(-1) === 'jarvis: Monday first.'));
+  if (state() !== 'idle/Talk') el('mic').listeners.click();
+  const [newest, s] = [...api.sessions].at(-1), older = [...api.sessions].at(-2)[0];
+  assert.equal(s.title, 'Plan my week, starting with the hardest thing and leaving F…', 'a conversation is named by how it began');
+  api.push(older, { id: 'old1', type: 'user.message', content: [{ type: 'text', text: 'An old question' }] }, { id: 'old2', type: 'agent.message', content: [{ type: 'text', text: 'An old answer.' }] });
+
+  el('open-talks').listeners.click();
+  assert.equal(el('talks').hidden, false);
+  assert.ok(await until(() => rows().length === api.sessions.size), el('talks-note').textContent);
+  assert.equal(api.listed.at(-1), 'agent_7', "this agent's");
+  assert.match(rows()[0], /^talk here: Plan my week, starting/, 'the one you are in is marked');
+  assert.equal(rows().filter((r) => r.startsWith('talk here')).length, 1);
+
+  // Another one: what was said in it is on the page, and the next message goes there.
+  const before = api.sessions.size;
+  el('talks-list').children[1].onclick();
+  assert.ok(await until(() => lines().join(' | ').endsWith('you: An old question | jarvis: An old answer.')), lines().slice(-3).join(' | '));
+  assert.equal(el('talks').hidden, true);
+  assert.ok(!lines().includes('jarvis: Monday first.'), 'the other conversation is off the page');
+  api.onSend = answering('Go on.');
+  type('And then?');
+  assert.ok(await until(() => lines().at(-1) === 'jarvis: Go on.'), lines().slice(-3).join(' | '));
+  assert.equal(api.sessions.size, before, 'no new session');
+  assert.ok(api.sessions.get(older).history.some((e) => e.type === 'user.message' && e.content.at(-1).text === 'And then?'), 'it went to the one that was opened');
+  assert.ok(!api.sessions.get(newest).history.some((e) => e.content?.at?.(-1)?.text === 'And then?'));
+  if (state() !== 'idle/Talk') el('mic').listeners.click();
+
+  // A new one from the list: an empty page, and the next message begins another session.
+  el('open-talks').listeners.click();
+  assert.ok(await until(() => rows().length === api.sessions.size));
+  el('talks-new').listeners.click();
+  assert.equal(el('talks').hidden, true);
+  assert.equal(lines().length, 0);
+  api.onSend = answering('Hello.');
+  type('Hi');
+  assert.ok(await until(() => lines().at(-1) === 'jarvis: Hello.'));
+  assert.equal(api.sessions.size, before + 1);
+  if (state() !== 'idle/Talk') el('mic').listeners.click();
+
+  // The list can't be read: it says so, and nothing else changes.
+  api.listFails = true;
+  el('open-talks').listeners.click();
+  assert.ok(await until(() => /^Couldn't load your conversations/.test(el('talks-note').textContent)), el('talks-note').textContent);
+  assert.equal(rows().length, 0);
+  el('talks-close').listeners.click();
+  assert.equal(el('talks').hidden, true);
+  api.listFails = false;
 }
 
 console.log('iospage: ok');
