@@ -25,7 +25,9 @@ sentence by sentence as it streams (`speaker()` in `showcase/ios/logic.mjs`), li
 talk over it (the plugin's `listen` with `auto` and `barge`; none of that Swift has tests, try it on a phone). Speech and the
 Keychain are the Swift plugin `ios/plugin-voice`. The page reaches the internet only through `http_fetch`
 (`ios/src-tauri/src/http.rs`): the Anthropic API and nothing else, signed in Rust with the key from the Keychain, which
-the page can save but never read. With an xAI key saved, Talk is a live call instead (`showcase/ios/live.mjs`): speech
+the page can save but never read. A message can carry pictures and documents (the + in the message bar, or pasted or
+dropped): `cloudchat.mjs` uploads each one first (the Files API) and names it in the message, a picture, PDF or text for
+the agent to read there, anything else put in its sandbox; a file leaves the page as bytes (`bytes` in `http_fetch`). With an xAI key saved, Talk is a live call instead (`showcase/ios/live.mjs`): speech
 to speech with Grok Voice over the desktop's own adapter (`sidecar/realtime.mjs`, with `livecore.mjs` and
 `livecards.mjs`, all three free of Node built-ins too). The page speaks the protocol; the plugin's `LiveCall.swift`
 carries it: a socket only to the addresses in `LIVE` (`plugin-voice/src/lib.rs`), signed in Rust, the microphone straight

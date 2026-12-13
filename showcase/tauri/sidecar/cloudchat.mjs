@@ -2,7 +2,7 @@
 // says. It is what the phone's page talks through, so like cloudcore.mjs it must run in a webview: nothing from Node.
 // It follows a session the way cloudRun (managedagents.mjs) does, without the agent folder and its file downloads.
 //
-// cloudChat(opts) → { say(text), answer(id, yes), stop(), close(), session }
+// cloudChat(opts) → { say(text, { files }), answer(id, yes), stop(), close(), session }
 //   opts: settings (what cloudSettings returns), client (an Anthropic SDK client; made from settings.apiKey and
 //     clientOptions when left out), session (an id to carry on in; none: created on the first say), title, on(event),
 //     system (what the agent should know about this conversation, say that it is spoken: sent as a system.message
@@ -14,6 +14,21 @@
 import { RETRY_MS, TOOL_NAMES, askQuestion, endError, makeClient, sessionParams, sessionState, short, textOf } from './cloudcore.mjs';
 
 const KEY_REFUSED = 'The Anthropic API key was refused (check it in Settings)';
+
+// Files that go with a message. The agent reads pictures, PDFs and plain text in the message itself; anything else
+// (a Word document, a spreadsheet, an archive) is put in its sandbox, where its tools can open it.
+const IMAGES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const TEXTS = ['application/json', 'application/xml', 'application/yaml', 'application/x-yaml', 'application/javascript'];
+const TEXT_NAME = /\.(txt|md|markdown|csv|tsv|json|xml|ya?ml|html?|css|m?js|ts|py|rs|swift|sh|log|ini|toml|tex|srt)$/i;
+/** How a file ({ name, type }) reaches the agent: 'image', 'document' (a PDF), 'text' or 'mount'. */
+export function attachmentKind(file) {
+  const type = String(file?.type ?? '').toLowerCase(), name = String(file?.name ?? '');
+  if (IMAGES.includes(type)) return 'image';
+  if (type === 'application/pdf') return 'document';
+  if (type.startsWith('text/') || TEXTS.includes(type) || TEXT_NAME.test(name)) return 'text';
+  return 'mount';
+}
+const NO_WORDS = 'Take a look at what I attached.';
 
 export function cloudChat(opts) {
   const { settings, title = '', on = () => {}, log = () => {}, retryMs = RETRY_MS } = opts;
@@ -38,6 +53,28 @@ export function cloudChat(opts) {
     t.wake?.();
     setState('idle');
     t.resolve(result);
+  }
+
+  // This turn's files, uploaded once (a message sent again after a dropped connection names the same ones): the
+  // message becomes what the agent reads of them, then the words. A file that can't be sent ends the turn.
+  async function attach(t) {
+    const blocks = [], mounted = [];
+    for (const f of t.files) {
+      const kind = attachmentKind(f);
+      try {
+        // Text of any kind is a document to the API only as plain text.
+        const up = await client.files.upload({ file: kind === 'text' ? new File([f], f.name, { type: 'text/plain' }) : f });
+        if (t.over) return;
+        if (kind === 'image') blocks.push({ type: 'image', source: { type: 'file', file_id: up.id } });
+        else if (kind === 'mount') mounted.push(`${f.name} at ${(await client.beta.sessions.resources.add(sid, { type: 'file', file_id: up.id })).mount_path}`);
+        else blocks.push({ type: 'document', source: { type: 'file', file_id: up.id } });
+      } catch (e) {
+        const refused = e?.status === 401 || e?.status === 403;
+        return end(t, { ok: false, error: refused ? KEY_REFUSED : `Couldn't send ${short(f.name, 60)}: ${short(e?.message ?? e, 100)}` });
+      }
+    }
+    if (mounted.length) t.echo += `\n\nAttached, in your sandbox: ${mounted.join(', ')}`;
+    t.content = [...blocks, { type: 'text', text: t.echo }];
   }
 
   // A paused tool call becomes a yes/no; a custom tool Jarvis can't run is answered so the session moves on.
@@ -82,7 +119,7 @@ export function cloudChat(opts) {
   // then tail the stream until the turn is over.
   async function follow(t) {
     let kickoff = async () => {
-      const message = { type: 'user.message', content: [{ type: 'text', text: t.echo }] };
+      const message = { type: 'user.message', content: t.content ?? [{ type: 'text', text: t.echo }] };
       if (system) {
         const told = system;
         try { await send([{ type: 'system.message', content: [{ type: 'text', text: told }] }, message]); system = null; return; }
@@ -149,6 +186,8 @@ export function cloudChat(opts) {
         sid = s.id; emit({ t: 'session', id: sid });
       }
       if (t.interrupted) return end(t, { ok: false, error: 'Stopped' }); // stopped before there was anything to interrupt
+      if (t.files.length && !t.over) await attach(t);
+      if (t.interrupted && !t.over) return end(t, { ok: false, error: 'Stopped' }); // stopped while a file was on its way up
       if (!t.over) await follow(t);
     } catch (e) {
       const status = e?.status;
@@ -159,14 +198,15 @@ export function cloudChat(opts) {
   }
 
   return {
-    /** One turn: what the user said goes to the agent. → { ok: true, text } or { ok: false, error }, once it ends. */
-    say(text) {
-      const said = String(text ?? '').trim();
+    /** One turn: what the user said goes to the agent, with any files (File objects: pictures, documents).
+     *  → { ok: true, text } or { ok: false, error }, once it ends. */
+    say(text, { files = [] } = {}) {
+      const said = String(text ?? '').trim() || (files.length ? NO_WORDS : '');
       if (closed) return Promise.resolve({ ok: false, error: 'Closed' });
       if (!said) return Promise.resolve({ ok: false, error: 'Nothing to send' });
       if (turn) return Promise.resolve({ ok: false, error: 'Busy' });
       // echo: this turn's message, until the session shows it (an earlier turn's end isn't this one's).
-      return new Promise((resolve) => { turn = { echo: said, resolve, interrupted: false, over: false, stream: null, wake: null }; run(turn); });
+      return new Promise((resolve) => { turn = { echo: said, files: [...files], content: null, resolve, interrupted: false, over: false, stream: null, wake: null }; run(turn); });
     },
     /** The user's yes or no for a tool call that waits. */
     answer(id, yes) {

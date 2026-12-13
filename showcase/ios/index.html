@@ -39,7 +39,12 @@
   <!-- The words as the phone hears them. -->
   <p class="hearing" id="hearing" aria-hidden="true"></p>
   <!-- One bar with everything inside it: write and the arrow sends; with nothing written, the handset calls. -->
+  <!-- Pictures and documents waiting to go with the next message; a tap takes one back. -->
+  <div class="files" id="pending" hidden></div>
   <form class="type" id="type">
+    <!-- A picture or a document for the agent: the device's own picker (photos, the camera, files). -->
+    <button class="clip" id="attach" type="button">Attach a file</button>
+    <input id="files" type="file" multiple hidden>
     <input id="typed" type="text" placeholder="Message" aria-label="Type a message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send">
     <!-- In a call the bar is her voice: the handset slides to the left and this is her voice: a line, and what she says spreading from its middle. -->
     <canvas class="eq" id="eq" aria-hidden="true"></canvas>

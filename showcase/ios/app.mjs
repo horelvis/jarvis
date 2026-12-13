@@ -134,31 +134,61 @@ function settle() {
   if (live) hear(); else setState('idle');
 }
 
-async function send(text) {
+async function send(text, files = []) {
   text = String(text ?? '').trim();
-  if (!text) return;
+  if (!text && !files.length) return;
   const s = settings();
-  if (s.error) { live = false; openSettings(`Before talking: ${s.error.replace(/ \(Settings[^)]*\)/, '')}.`); return setState('idle'); }
+  if (s.error) { addFiles(files); live = false; openSettings(`Before talking: ${s.error.replace(/ \(Settings[^)]*\)/, '')}.`); return setState('idle'); }
   const mine = ++sends;
-  line('you', text);
+  if (text) line('you', text);
+  if (files.length) line('tool', `Sending ${files.map((f) => f.name).join(', ')}`);
   setState('thinking');
   if (running) await running.catch(() => {}); // the turn you talked over: let it finish stopping
   if (mine !== sends) return; // stopped meanwhile
   chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: `Jarvis on ${DEVICE}`, system: VOICE + who(), on: onChat });
   muted = false; feed.reset(); shown.clear();
   if (live) overhear();
-  const turn = chat, said = running = turn.say(text), result = await said;
+  const turn = chat, said = running = turn.say(text, { files }), result = await said;
   if (running === said) running = null;
   if (turn !== chat || mine !== sends) return; // a new conversation began meanwhile, or this turn was talked over or stopped
   closeAsk();
   if (!result.ok && result.error !== 'Stopped' && result.error !== 'Closed') {
     live = false; // something is wrong: don't go on listening as if it weren't
     line('error', result.error);
+    if (/^Couldn't send /.test(result.error)) addFiles(files); // they never left: there to try again
     // The session can't go on (gone, ended, over its cap): the next thing said starts another.
     if (/session (is gone|ended|failed)|spend cap/i.test(result.error)) forget();
   }
   settle();
 }
+// ---------- pictures and documents for the agent: picked, pasted or dropped, they wait for the next message ----------
+const MAX_FILE = 30 * 1024 * 1024; // a file crosses to Rust in one piece: more than this is too much to hold twice
+let pending = [];
+function showPending() {
+  const box = $('pending');
+  box.replaceChildren();
+  for (const f of pending) {
+    const chip = document.createElement('button');
+    chip.type = 'button'; chip.className = 'chip'; chip.textContent = f.name; chip.title = `Remove ${f.name}`;
+    chip.onclick = () => { pending = pending.filter((p) => p !== f); showPending(); };
+    box.append(chip);
+  }
+  box.hidden = !pending.length;
+  document.body.dataset.files = pending.length ? 'on' : ''; // with a file waiting there is something to send
+}
+function addFiles(list) {
+  for (const f of list ?? []) {
+    if (f.size > MAX_FILE) line('error', `${f.name} is too large to send (30 MB at most).`);
+    else pending.push(f);
+  }
+  showPending();
+}
+$('attach').addEventListener('click', () => $('files').click());
+$('files').addEventListener('change', () => { addFiles($('files').files); $('files').value = ''; });
+document.addEventListener?.('paste', (e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length && !call.on) { e.preventDefault(); addFiles(files); } });
+document.addEventListener?.('dragover', (e) => e.preventDefault());
+document.addEventListener?.('drop', (e) => { e.preventDefault(); if (!call.on) addFiles(e.dataTransfer?.files); });
+
 // Everything stops: her voice, the microphone, the turn. Talk begins again.
 function halt() {
   live = false; muted = true; talking = false; sends++;
@@ -336,7 +366,7 @@ $('type').addEventListener('submit', (e) => {
   $('typed').blur();
   // In a call, what you type is handed to her as a line to answer.
   if (call.on) { if (text.trim()) { line('you', text.trim()); call.note(text.trim()); } }
-  else if (state === 'idle') send(text);
+  else if (state === 'idle') { const files = pending; pending = []; showPending(); send(text, files); }
 });
 $('ask-yes').addEventListener('click', () => { if (asking) chat?.answer(asking, true); closeAsk(); });
 $('ask-no').addEventListener('click', () => { if (asking) chat?.answer(asking, false); closeAsk(); });

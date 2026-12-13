@@ -12,6 +12,7 @@ function tauri() {
   return { calls, invoke, Channel };
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const until = async (ok, ms = 3000) => { for (const t0 = Date.now(); !ok() && Date.now() - t0 < ms;) await new Promise((r) => setTimeout(r, 5)); };
 
 // ---------- a request and its streamed response ----------
 {
@@ -168,6 +169,33 @@ assert.equal(callClock(59_999), '0:59');
 assert.equal(callClock(61_000), '1:01');
 assert.equal(callClock(3_725_000), '1:02:05', 'past an hour the hours lead');
 assert.equal(callClock(-5), '0:00', 'never negative');
+
+// ---------- a file on its way up: the SDK's upload leaves through Rust whole, as bytes ----------
+{
+  const { default: Anthropic } = await import('@anthropic-ai/sdk');
+  const t = tauri(), client = new Anthropic({ apiKey: 'keychain', fetch: nativeFetch(t), dangerouslyAllowBrowser: true, maxRetries: 0 });
+  const bytes = new Uint8Array(70000).map((_, i) => i % 251); // not text, and longer than one piece of the encoding
+  const pending = client.files.upload({ file: new File([bytes], 'cat.png', { type: 'image/png' }) });
+  await until(() => t.calls.length);
+  const { args } = t.calls[0];
+  assert.equal(args.method, 'POST');
+  assert.equal(args.url, 'https://api.anthropic.com/v1/files');
+  assert.equal(args.body, null, 'not a string');
+  assert.match(args.headers['content-type'], /^multipart\/form-data; boundary=\S+/, 'the form names its own boundary');
+  const sent = Buffer.from(args.bytes, 'base64');
+  assert.ok(sent.includes('filename="cat.png"') && sent.includes('image/png'), 'the form, with the file named');
+  assert.ok(sent.includes(Buffer.from(bytes)), 'and every byte of it');
+  args.channel.onmessage({ t: 'head', status: 200, headers: { 'content-type': 'application/json' } });
+  args.channel.onmessage({ t: 'chunk', bytes: enc('{"id":"file_1","type":"file"}') });
+  args.channel.onmessage({ t: 'end' });
+  assert.equal((await pending).id, 'file_1');
+  // A request with words for a body goes as before: no bytes.
+  const u = tauri();
+  nativeFetch(u)('https://api.anthropic.com/v1/sessions', { method: 'POST', body: '{"a":1}' }).catch(() => {});
+  await tick();
+  assert.equal(u.calls[0].args.body, '{"a":1}');
+  assert.equal(u.calls[0].args.bytes, null);
+}
 
 // ---------- which device the page is on: the words it uses and what the agent is told ----------
 {
