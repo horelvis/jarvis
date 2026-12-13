@@ -28,7 +28,7 @@ export function attachmentKind(file) {
   if (type.startsWith('text/') || TEXTS.includes(type) || TEXT_NAME.test(name)) return 'text';
   return 'mount';
 }
-const NO_WORDS = 'Take a look at what I attached.';
+const NO_WORDS = 'Take a look at what I attached.', NO_WORDS_AREA = 'What is this? Explain it simply.';
 
 export function cloudChat(opts) {
   const { settings, title = '', on = () => {}, log = () => {}, retryMs = RETRY_MS } = opts;
@@ -65,6 +65,8 @@ export function cloudChat(opts) {
         // Text of any kind is a document to the API only as plain text.
         const up = await client.files.upload({ file: kind === 'text' ? new File([f], f.name, { type: 'text/plain' }) : f });
         if (t.over) return;
+        // A file can come with a word on what it is (note: the area marked in a picture), said right before it.
+        if (f.note && kind !== 'mount') blocks.push({ type: 'text', text: String(f.note) });
         if (kind === 'image') blocks.push({ type: 'image', source: { type: 'file', file_id: up.id } });
         else if (kind === 'mount') mounted.push(`${f.name} at ${(await client.beta.sessions.resources.add(sid, { type: 'file', file_id: up.id })).mount_path}`);
         else blocks.push({ type: 'document', source: { type: 'file', file_id: up.id } });
@@ -75,6 +77,7 @@ export function cloudChat(opts) {
     }
     if (mounted.length) t.echo += `\n\nAttached, in your sandbox: ${mounted.join(', ')}`;
     t.content = [...blocks, { type: 'text', text: t.echo }];
+    t.echo = textOf(t.content); // how the message reads when it comes back: a note before a file is part of it
   }
 
   // A paused tool call becomes a yes/no; a custom tool Jarvis can't run is answered so the session moves on.
@@ -201,7 +204,7 @@ export function cloudChat(opts) {
     /** One turn: what the user said goes to the agent, with any files (File objects: pictures, documents).
      *  → { ok: true, text } or { ok: false, error }, once it ends. */
     say(text, { files = [] } = {}) {
-      const said = String(text ?? '').trim() || (files.length ? NO_WORDS : '');
+      const said = String(text ?? '').trim() || (files.length ? (files.some((f) => f.note) ? NO_WORDS_AREA : NO_WORDS) : '');
       if (closed) return Promise.resolve({ ok: false, error: 'Closed' });
       if (!said) return Promise.resolve({ ok: false, error: 'Nothing to send' });
       if (turn) return Promise.resolve({ ok: false, error: 'Busy' });

@@ -439,6 +439,19 @@ const file = (name, type, text = 'x') => new File([text], name, { type });
   assert.deepEqual(userMessages(client)[0].content, [{ type: 'text', text: 'Check the totals\n\nAttached, in your sandbox: budget.xlsx at /mnt/session/uploads/file_1' }]);
   c.close();
 }
+{ // a marked area: what it is comes right before it, and with nothing said the question is about it
+  const client = withFiles(fakeClient({ onSend: turn('A paw.') }));
+  const { c } = chat(client);
+  const area = Object.assign(file('cat (area).jpg', 'image/jpeg'), { note: 'The area I marked in cat.png:' });
+  assert.deepEqual(await c.say('', { files: [file('cat.png', 'image/png'), area] }), { ok: true, text: 'A paw.' });
+  assert.deepEqual(userMessages(client)[0].content, [
+    { type: 'image', source: { type: 'file', file_id: 'file_1' } },
+    { type: 'text', text: 'The area I marked in cat.png:' },
+    { type: 'image', source: { type: 'file', file_id: 'file_2' } },
+    { type: 'text', text: 'What is this? Explain it simply.' },
+  ]);
+  c.close();
+}
 { // files alone: the message still has words
   const client = withFiles(fakeClient({ onSend: turn('A cat.') }));
   const { c } = chat(client);
