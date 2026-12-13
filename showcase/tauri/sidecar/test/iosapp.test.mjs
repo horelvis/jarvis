@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { nativeFetch } from '../../../ios/native-fetch.mjs';
-import { speakable, speaker, wave, callClock, device } from '../../../ios/logic.mjs';
+import { speakable, speaker, wave, callClock, device, areaOf } from '../../../ios/logic.mjs';
 
 // The iOS page (showcase/ios): its fetch goes through Rust (http_fetch / http_abort), and replies are read aloud.
 const enc = (s) => [...new TextEncoder().encode(s)];
@@ -205,4 +205,14 @@ assert.equal(callClock(-5), '0:00', 'never negative');
   assert.equal(device({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', maxTouchPoints: 5 }), 'iPad');
   assert.equal(device({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', maxTouchPoints: 0 }), 'iPhone', 'the page opened on a Mac to look at it');
   assert.equal(device(undefined), 'iPhone', 'nothing to go by');
+}
+
+// ---------- the area circled on a picture: the box round the line, with a little room, inside the picture ----------
+{
+  const size = { width: 1000, height: 500 }, at = (x, y) => ({ x, y });
+  assert.deepEqual(areaOf([at(0.2, 0.2), at(0.6, 0.2), at(0.6, 0.8), at(0.2, 0.8)], size), { x: 170, y: 70, w: 460, h: 360 });
+  assert.deepEqual(areaOf([at(-0.2, 0), at(1.3, 1)], size), { x: 0, y: 0, w: 1000, h: 500 }, 'never past the edges');
+  assert.deepEqual(areaOf([at(0.2, 0.5), at(0.6, 0.5)], size), { x: 170, y: 220, w: 460, h: 60 }, 'a line under something is an area too');
+  assert.equal(areaOf([at(0.5, 0.5), at(0.51, 0.5)], size), null, 'a tap marks nothing');
+  assert.equal(areaOf([], size), null);
 }

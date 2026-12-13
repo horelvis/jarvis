@@ -80,9 +80,18 @@ body[data-call="on"] .clip, body[data-call="on"] .files { display: none; }
 .files { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 10px; }
 .chip { min-height: 36px; max-width: 100%; padding: 0 14px; border: 1px solid var(--line-hi); border-radius: var(--pill); background: var(--panel); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip::after { content: "  ×"; color: var(--ink-3); }
+.chip.pic::after { content: "  ›"; }
+/* A waiting picture, opened over the page: the picture as large as fits, to draw on. */
+.mark { position: fixed; inset: 0; z-index: 2; display: flex; flex-direction: column; background: var(--bg); padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(14px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+.mark[hidden] { display: none; }
+.mark .top { justify-content: space-between; }
+.mark .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px; }
+.mark canvas { max-width: 100%; max-height: 100%; border-radius: 10px; touch-action: none; -webkit-touch-callout: none; }
+.mark footer { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px var(--gut) 0; }
+.mark .note { margin: 0; color: var(--ink-2); font-size: 13px; }
+.mark .pill:disabled { opacity: 0.4; }
 /* With a file waiting there is something to send, words or not. */
 body[data-files="on"] .type input:placeholder-shown ~ .send { display: block; }
-body[data-files="on"][data-state="idle"] .type .mic { display: none; }
 .type input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; background: none; outline: none; font-size: 16px; -webkit-user-select: text; user-select: text; }
 .type input::placeholder, .sheet input::placeholder { color: var(--ink-3); }
 /* The call button, at the end of the message bar: a handset to call, a handset laid down to hang up. Its words (Talk, End...) stay as its name
