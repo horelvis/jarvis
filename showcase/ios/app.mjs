@@ -6,13 +6,14 @@
 //   idle → listening (Talk) → thinking (you went quiet) → speaking → listening → …; the button ends it.
 // With a key for live voice saved (it comes in the setup code), Talk places a live call instead (live.mjs): speech
 // to speech with the voice provider, who decides the turns. The agent conversation stays for what is typed.
-import { checkCloud, cloudSettings, makeClient } from '../tauri/sidecar/cloudcore.mjs';
-import { cloudChat } from '../tauri/sidecar/cloudchat.mjs';
+import { checkCloud, cloudSettings, listNamed, makeClient, short } from '../tauri/sidecar/cloudcore.mjs';
+import { attachmentKind, cloudChat } from '../tauri/sidecar/cloudchat.mjs';
 import { personName, readLink } from '../tauri/sidecar/cloudlink.mjs';
+import { listTalks, readTalk, talkTitle } from '../tauri/sidecar/cloudtalks.mjs';
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
 import { avatar } from './avatar.mjs';
 import { liveCall } from './live.mjs';
-import { speakable, speaker, wave, callClock, device } from './logic.mjs';
+import { speakable, speaker, wave, callClock, device, areaOf } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -99,7 +100,7 @@ function askAgent(request) {
     if (!call.on || mine !== calls) return { error: 'The call is over.' };
     line('tool', `Asking your agent: ${request}`);
     $('status').textContent = 'Asking agent'; // until the call's next change of state says otherwise
-    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: `Jarvis on ${DEVICE}`, system: VOICE + who(), on: onChat });
+    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: talkTitle(request, `Jarvis on ${DEVICE}`), system: VOICE + who(), on: onChat });
     const turn = chat, texts = handed = [];
     const result = await turn.say(request).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
     if (handed === texts) handed = null;
@@ -145,7 +146,8 @@ async function send(text, files = []) {
   setState('thinking');
   if (running) await running.catch(() => {}); // the turn you talked over: let it finish stopping
   if (mine !== sends) return; // stopped meanwhile
-  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: `Jarvis on ${DEVICE}`, system: VOICE + who(), on: onChat });
+  // A conversation that begins here is named by its first words, for the list of them.
+  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: talkTitle(text, `Jarvis on ${DEVICE}`), system: VOICE + who(), on: onChat });
   muted = false; feed.reset(); shown.clear();
   if (live) overhear();
   const turn = chat, said = running = turn.say(text, { files }), result = await said;
@@ -169,13 +171,17 @@ function showPending() {
   box.replaceChildren();
   for (const f of pending) {
     const chip = document.createElement('button');
-    chip.type = 'button'; chip.className = 'chip'; chip.textContent = f.name; chip.title = `Remove ${f.name}`;
-    chip.onclick = () => { pending = pending.filter((p) => p !== f); showPending(); };
+    const pic = isPicture(f); // a picture opens, to mark an area of it (and to remove it there); anything else just leaves
+    chip.type = 'button'; chip.className = pic ? 'chip pic' : 'chip'; chip.textContent = f.name; chip.title = pic ? `Open ${f.name}` : `Remove ${f.name}`;
+    chip.onclick = pic ? () => openMark(f) : () => unpend(f);
     box.append(chip);
   }
   box.hidden = !pending.length;
   document.body.dataset.files = pending.length ? 'on' : ''; // with a file waiting there is something to send
 }
+const unpend = (f) => { pending = pending.filter((p) => p !== f); showPending(); };
+/** What is waiting, taken to go with a message. */
+function takePending() { const files = pending; pending = []; showPending(); return files; }
 function addFiles(list) {
   for (const f of list ?? []) {
     if (f.size > MAX_FILE) line('error', `${f.name} is too large to send (30 MB at most).`);
@@ -188,6 +194,71 @@ $('files').addEventListener('change', () => { addFiles($('files').files); $('fil
 document.addEventListener?.('paste', (e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length && !call.on) { e.preventDefault(); addFiles(files); } });
 document.addEventListener?.('dragover', (e) => e.preventDefault());
 document.addEventListener?.('drop', (e) => { e.preventDefault(); if (!call.on) addFiles(e.dataTransfer?.files); });
+
+// ---------- asking about an area: a waiting picture opens over the page; a line drawn round part of it, with a finger
+// or the Pencil, makes that part a second picture, which waits beside the first and is told to the agent as its area ----------
+const SIDE = 2048; // the longest side, in pixels, of what is drawn on and of what is cut out
+const isPicture = (f) => attachmentKind(f) === 'image' && !f.note;
+let marking = null; // the picture that is open: { file, img, points (fractions of it), drawing }
+function paintMark() {
+  const c = $('mark-pic'), g = c.getContext('2d'), { img, points } = marking;
+  g.drawImage(img, 0, 0, c.width, c.height);
+  if (points.length < 2) return;
+  g.lineWidth = Math.max(3, c.width / 160); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = '#78ffe2';
+  g.beginPath();
+  points.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p.x * c.width, p.y * c.height));
+  g.stroke();
+}
+async function openMark(file) {
+  const img = await createImageBitmap(file).catch(() => null);
+  if (!img) return line('error', `Couldn't open ${file.name}.`);
+  if (!pending.includes(file)) return void img.close?.(); // sent meanwhile
+  marking = { file, img, points: [], drawing: false };
+  const c = $('mark-pic'), k = Math.min(1, SIDE / Math.max(img.width, img.height));
+  c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  $('mark-ask').disabled = true;
+  $('mark').hidden = false;
+  paintMark();
+}
+function closeMark() { marking?.img.close?.(); marking = null; $('mark').hidden = true; }
+const spot = (e) => { const r = $('mark-pic').getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+$('mark-pic').addEventListener('pointerdown', (e) => {
+  if (!marking) return;
+  e.preventDefault();
+  $('mark-pic').setPointerCapture?.(e.pointerId);
+  Object.assign(marking, { drawing: true, points: [spot(e)] }); // a new line takes the last one's place
+  $('mark-ask').disabled = true;
+  paintMark();
+});
+$('mark-pic').addEventListener('pointermove', (e) => { if (marking?.drawing) { marking.points.push(spot(e)); paintMark(); } });
+const lift = (e) => {
+  if (!marking?.drawing) return;
+  marking.drawing = false; marking.points.push(spot(e));
+  $('mark-ask').disabled = !areaOf(marking.points, marking.img);
+  paintMark();
+};
+$('mark-pic').addEventListener('pointerup', lift);
+$('mark-pic').addEventListener('pointercancel', lift);
+$('mark-close').addEventListener('click', closeMark);
+$('mark-remove').addEventListener('click', () => { const f = marking?.file; closeMark(); if (f) unpend(f); });
+$('mark-ask').addEventListener('click', async () => {
+  const m = marking, a = m && areaOf(m.points, m.img);
+  if (!a) return;
+  const c = document.createElement('canvas'), k = Math.min(1, SIDE / Math.max(a.w, a.h));
+  c.width = Math.round(a.w * k); c.height = Math.round(a.h * k);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); // a see-through picture gets paper behind it, not black
+  g.drawImage(m.img, a.x, a.y, a.w, a.h, 0, 0, c.width, c.height);
+  const cut = await new Promise((done) => c.toBlob(done, 'image/jpeg', 0.9));
+  closeMark();
+  if (!cut) return line('error', `Couldn't mark an area of ${m.file.name}.`);
+  const at = pending.indexOf(m.file);
+  if (at < 0) return;
+  const area = new File([cut], `${m.file.name.replace(/\.[^.]+$/, '')} (area).jpg`, { type: 'image/jpeg' });
+  area.note = `The area I marked in ${m.file.name}:`;
+  pending.splice(at + 1, 0, area); // beside its picture, so the agent sees the whole and then the part
+  showPending();
+});
 
 // Everything stops: her voice, the microphone, the turn. Talk begins again.
 function halt() {
@@ -326,7 +397,7 @@ function onVoice(m) {
     $('hearing').textContent = '';
     const text = m.text.trim();
     if (state === 'listening') {
-      if (text) send(text);
+      if (text) send(text, takePending()); // what was waiting goes with what was said
       else { const was = live; live = false; setState('idle', was ? 'Tap Talk to go on' : "I didn't hear anything"); }
     } else if (live && state !== 'idle') overhear(); // the recording under her voice ran out: keep an ear open
   } else if (m.t === 'spoken') { talking = false; settle(); }
@@ -353,7 +424,8 @@ const overhear = () => voice('listen', { locale: locale(), auto: true, barge: tr
 
 $('mic').addEventListener('click', () => {
   if (call.on) return call.stop();
-  if (state === 'idle' && hasVoiceKey) return void placeCall();
+  // With a file waiting, Talk hears the question about it: a call has nowhere to put a file.
+  if (state === 'idle' && hasVoiceKey && !pending.length) return void placeCall();
   if (state === 'idle') { live = true; hear(); }
   // Done talking, without waiting for the pause to be noticed. With nothing said, the conversation ends.
   else if (state === 'listening') { $('status').textContent = 'Sending'; voice('stop_listening').catch(() => halt()); }
@@ -366,10 +438,53 @@ $('type').addEventListener('submit', (e) => {
   $('typed').blur();
   // In a call, what you type is handed to her as a line to answer.
   if (call.on) { if (text.trim()) { line('you', text.trim()); call.note(text.trim()); } }
-  else if (state === 'idle') { const files = pending; pending = []; showPending(); send(text, files); }
+  else if (state === 'idle') send(text, takePending());
 });
 $('ask-yes').addEventListener('click', () => { if (asking) chat?.answer(asking, true); closeAsk(); });
 $('ask-no').addEventListener('click', () => { if (asking) chat?.answer(asking, false); closeAsk(); });
+
+// ---------- conversations: the agent's sessions, wherever they began (this device, another, a cloud agent sent from the
+// desktop). One opens with what was said in it, and the next thing said goes there ----------
+let talksAsked = 0;
+const when = (at) => { const d = new Date(at); return Number.isNaN(+d) ? '' : d.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); };
+async function openTalks() {
+  const s = settings();
+  if (s.error) return openSettings(`Before that: ${s.error.replace(/ \(Settings[^)]*\)/, '')}.`);
+  const mine = ++talksAsked, list = $('talks-list'), note = $('talks-note');
+  list.replaceChildren();
+  note.textContent = 'Loading…';
+  $('talks').hidden = false;
+  try {
+    const client = await makeClient(s.apiKey, { ...clientOptions, maxRetries: 1 });
+    const talks = await listTalks(client, { agent: s.agent, vaults: s.vaults });
+    if (mine !== talksAsked) return; // closed, or asked again
+    note.textContent = talks.length ? '' : 'No conversations yet.';
+    const here = store.get('session');
+    for (const t of talks) {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = t.id === here ? 'talk here' : 'talk'; row.textContent = t.title || 'Untitled';
+      row.dataset.when = [t.working ? 'Working' : '', when(t.at)].filter(Boolean).join(' · ');
+      row.onclick = () => openTalk(client, t.id, mine);
+      list.append(row);
+    }
+  } catch (e) { if (mine === talksAsked) note.textContent = `Couldn't load your conversations: ${short(e?.message ?? e, 120)}`; }
+}
+async function openTalk(client, id, mine) {
+  $('talks-note').textContent = 'Opening…';
+  let said;
+  try { said = await readTalk(client, id); }
+  catch (e) { if (mine === talksAsked) $('talks-note').textContent = `Couldn't open it: ${short(e?.message ?? e, 120)}`; return; }
+  if (mine !== talksAsked) return;
+  closeTalks();
+  drop();
+  store.set('session', id);
+  $('log').replaceChildren();
+  for (const l of said) line(l.who === 'you' ? 'you' : '', l.text);
+}
+function closeTalks() { talksAsked++; $('talks').hidden = true; }
+$('open-talks').addEventListener('click', openTalks);
+$('talks-close').addEventListener('click', closeTalks);
+$('talks-new').addEventListener('click', () => { closeTalks(); forget(); $('log').replaceChildren(); });
 
 // ---------- settings ----------
 function result(text, kind = '') { $('s-result').textContent = text; $('s-result').className = `result ${kind}`.trim(); }
@@ -411,6 +526,29 @@ async function apply(next, key = '', voiceKey = '') {
     if (check.ok) { $('settings').hidden = true; line('tool', `Connected to ${check.name}.${hasVoiceKey ? ` Talk calls ${GROK_CARD.label}.` : ''}`); }
   } catch (err) { result(String(err?.message ?? err), 'bad'); } finally { $('s-save').disabled = false; }
 }
+// Choosing the agent or the environment by name, for whoever sets this up without a computer: the workspace's own, asked
+// for with the key in the Keychain (one just typed is kept first: the page has no other way to use it). The id goes
+// into its field; nothing is saved until Save.
+async function pick(field, kind) {
+  const list = $('s-pick');
+  list.replaceChildren();
+  try {
+    const key = $('s-key').value.trim();
+    if (key) { await voice('secret_set', { name: 'anthropic', value: key }); hasKey = true; $('s-key').value = ''; }
+    if (!hasKey) return result('Type your Anthropic API key first.', 'bad');
+    result('Loading…');
+    const found = await listNamed(await makeClient(KEY, { ...clientOptions, maxRetries: 1 }), kind);
+    result(found.length ? `Choose one of your ${kind}.` : `There are no ${kind} in this workspace yet. Make one in the Claude Console.`, found.length ? '' : 'bad');
+    for (const x of found) {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = 'talk'; row.textContent = `${x.name} · ${x.id}`;
+      row.onclick = () => { $(`s-${field}`).value = x.id; list.replaceChildren(); result(''); };
+      list.append(row);
+    }
+  } catch (err) { result(`Couldn't list your ${kind}: ${short(err?.message ?? err, 120)}`, 'bad'); }
+}
+$('s-pick-agent').addEventListener('click', () => pick('agent', 'agents'));
+$('s-pick-environment').addEventListener('click', () => pick('environment', 'environments'));
 $('settings-form').addEventListener('submit', (e) => {
   e.preventDefault();
   return apply(Object.fromEntries(FIELDS.map((f) => [f, $(`s-${f}`).value.trim()])), $('s-key').value.trim());
