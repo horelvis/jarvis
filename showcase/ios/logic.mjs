@@ -85,3 +85,24 @@ export function callClock(ms) {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 }
+
+/**
+ * The part of a picture a line was drawn round: points [{ x, y }] as fractions of the picture, size its
+ * { width, height } in pixels → { x, y, w, h } in pixels, the box round the line with a little room, kept inside the
+ * picture. null when the line is no more than a tap.
+ */
+export function areaOf(points, size) {
+  if (!points?.length) return null;
+  const W = size.width, H = size.height, room = Math.round(0.03 * Math.max(W, H));
+  const xs = points.map((p) => p.x * W), ys = points.map((p) => p.y * H);
+  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+  if (Math.max(right - left, bottom - top) < room) return null;
+  const x = Math.max(0, Math.round(left) - room), y = Math.max(0, Math.round(top) - room);
+  return { x, y, w: Math.min(W, Math.round(right) + room) - x, h: Math.min(H, Math.round(bottom) + room) - y };
+}
+
+/** The languages to speak in, as the desktop's Listening page lists them: [locale, its name]. */
+export const SPEECH_LANGS = [
+  ['en-US', 'English (US)'], ['ar-SA', 'Arabic'], ['he-IL', 'Hebrew'], ['es-ES', 'Spanish (Spain)'], ['fr-FR', 'French'], ['de-DE', 'German'],
+  ['it-IT', 'Italian'], ['pt-BR', 'Portuguese (Brazil)'], ['ja-JP', 'Japanese'], ['ko-KR', 'Korean'], ['zh-CN', 'Chinese (Mandarin)'], ['hi-IN', 'Hindi'],
+];

@@ -1072,8 +1072,11 @@
   // ui.cloudFor: who the code is for, while Connect an iPhone is open (a name and their vault ids, both optional).
   function hideCloudLink() { clearTimeout(cloudLinkTimer); if (ui.cloudLink || ui.cloudFor) { ui.cloudLink = ui.cloudFor = null; render(); } }
   function askCloudLink(copy = false) { send({ type: 'panel_cloudlink', name: ui.cloudFor?.name.trim() ?? '', vaults: ui.cloudFor?.vaults.trim() ?? '', ...(copy ? { copy: true } : {}) }); }
-  function showCloudLink(image) {
+  // heldFor: the code was made while the panel was closed (the Keychain's question took its focus) and the sidecar
+  // opened it again: the panel forgot who it was for when it closed, so the sidecar says.
+  function showCloudLink(image, heldFor = null) {
     if (typeof image !== 'string' || !image.startsWith('data:image/svg+xml;base64,')) return;
+    if (heldFor) ui.cloudFor = heldFor;
     if (!ui.cloudFor) return; // cancelled while it was being made: shown now, its Copy as text would be of another code
     clearTimeout(cloudLinkTimer);
     ui.cloudLink = image;
@@ -1607,7 +1610,7 @@
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
     }
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
-    else if (m.kind === 'cloudlink') showCloudLink(m.image);
+    else if (m.kind === 'cloudlink') showCloudLink(m.image, m.held === true ? { name: String(m.name ?? ''), vaults: String(m.vaults ?? '') } : null);
     else if (m.kind === 'cloudsaved') { if (ui.key === CLOUD) closeKey(); } // the cloud agent's form, once its save worked
     else if (m.kind === 'brain') onBrain(m);
     else if (m.kind === 'agent_report') { ui.report = { id: String(m.id), text: String(m.text ?? '') }; render(`agent:report:${m.id}`); }

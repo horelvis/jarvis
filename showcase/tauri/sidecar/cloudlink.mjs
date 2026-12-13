@@ -71,3 +71,23 @@ export function readLink(text) {
   if (!fine) return { ok: false, error: DAMAGED };
   return { ok: true, key: o.k, agent: o.a, environment: o.e, vaults: vaults.join(', '), cap: cap === null ? '' : String(cap), xai: o.x ?? '', name: o.n ?? '' };
 }
+
+/**
+ * A setup code made while the panel was closed, kept for when it opens again: the Keychain asks before giving the key,
+ * its window takes the panel's focus, and the panel hides when it loses it. Kept a short while and handed over once: a
+ * code holds the API key. → { keep(code), take() → the code, or null }.
+ */
+export function codeHolder(ms = 20_000, now = Date.now) {
+  let held = null;
+  return {
+    keep(code) { held = { code, until: now() + ms }; },
+    take() { const h = held; held = null; return h && now() <= h.until ? h.code : null; },
+  };
+}
+
+/**
+ * Whether a code that found the panel closed is worth holding for it. why: what closed the panel (the shell says:
+ * blur, icon, esc, panel); waited: ms since the code was asked for. Only a panel that lost its focus, and not long
+ * ago: one the user closed stays closed.
+ */
+export const worthHolding = ({ why, waited }) => why === 'blur' && waited <= 120_000;
