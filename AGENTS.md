@@ -27,7 +27,16 @@ Keychain are the Swift plugin `ios/plugin-voice`. The page reaches the internet 
 (`ios/src-tauri/src/http.rs`): the Anthropic API and nothing else, signed in Rust with the key from the Keychain, which
 the page can save but never read. A message can carry pictures and documents (the + in the message bar, or pasted or
 dropped): `cloudchat.mjs` uploads each one first (the Files API) and names it in the message, a picture, PDF or text for
-the agent to read there, anything else put in its sandbox; a file leaves the page as bytes (`bytes` in `http_fetch`). With an xAI key saved, Talk is a live call instead (`showcase/ios/live.mjs`): speech
+the agent to read there, anything else put in its sandbox; a file leaves the page as bytes (`bytes` in `http_fetch`). A waiting picture opens when tapped, to ask about an
+area of it: a line drawn round a part (a finger or the Pencil; `areaOf` in `logic.mjs` is its box) cuts that part out as a
+second picture, sent after the whole one with a note saying what it is, and with a file waiting Talk hears the question
+instead of calling. Conversations (the page's header) lists the agent's sessions
+(`sidecar/cloudtalks.mjs`, free of Node built-ins too), wherever they began: this device, another, a cloud agent sent
+from the desktop. One opens with what was said in it and the next message goes there; a new one is named by its first
+words. Only sessions started with the same vaults are listed, so each person's code shows their own. Typing the settings by hand, the agent and the environment can be chosen by name (Choose, beside each
+id: `listNamed` in `cloudcore.mjs`), once a key is in the Keychain. Settings also has what the desktop's Speaking and
+Listening pages have that a phone can do: the language from a list (`SPEECH_LANGS` in `logic.mjs`), replies read aloud or
+only shown, and whether she can be talked over; the two switches are kept in the page's own storage as they are flipped. With an xAI key saved, Talk is a live call instead (`showcase/ios/live.mjs`): speech
 to speech with Grok Voice over the desktop's own adapter (`sidecar/realtime.mjs`, with `livecore.mjs` and
 `livecards.mjs`, all three free of Node built-ins too). The page speaks the protocol; the plugin's `LiveCall.swift`
 carries it: a socket only to the addresses in `LIVE` (`plugin-voice/src/lib.rs`), signed in Rust, the microphone straight

@@ -57,6 +57,13 @@ export async function checkCloud(settings, { client } = {}) {
   }
 }
 
+/** The workspace's agents or environments (kind: 'agents' | 'environments'), to choose one by name: [{ id, name }]. */
+export async function listNamed(client, kind, limit = 50) {
+  const out = [];
+  for await (const x of client.beta[kind].list({ limit })) { out.push({ id: x.id, name: x.name || x.id }); if (out.length >= limit) break; }
+  return out;
+}
+
 /** The session to create: the user's agent, environment and vaults, and the spend cap (USD, in cents) when set. */
 export function sessionParams({ agent, environment, vaults = [], cap = null }, title = '') {
   return {
