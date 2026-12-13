@@ -394,7 +394,7 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
     AVCaptureDevice.requestAccess(for: .video) { allowed in
       DispatchQueue.main.async {
         guard allowed else {
-          invoke.reject("Jarvis needs the camera to scan the code. Turn it on in the iPhone's Settings, under Jarvis, or paste the code instead.")
+          invoke.reject("Jarvis needs the camera to scan the code. Turn it on in Settings, under Jarvis, or paste the code instead.")
           return
         }
         guard !self.scanning, let host = self.manager.viewController else {
@@ -403,6 +403,8 @@ class VoicePlugin: Plugin, AVSpeechSynthesizerDelegate {
         }
         self.scanning = true
         let scanner = ScannerController()
+        // The whole screen on an iPad too, where a presented view is a sheet in the middle unless told otherwise.
+        scanner.modalPresentationStyle = .fullScreen
         scanner.done = { text in
           self.scanning = false
           invoke.resolve(["text": text ?? ""])
@@ -507,6 +509,15 @@ class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegat
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     preview?.frame = view.bounds
+    // The picture stays upright when the device is held on its side (an iPad turns; the camera does not).
+    if let connection = preview?.connection, connection.isVideoOrientationSupported {
+      switch view.window?.windowScene?.interfaceOrientation {
+      case .landscapeLeft: connection.videoOrientation = .landscapeLeft
+      case .landscapeRight: connection.videoOrientation = .landscapeRight
+      case .portraitUpsideDown: connection.videoOrientation = .portraitUpsideDown
+      default: connection.videoOrientation = .portrait
+      }
+    }
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -514,7 +525,7 @@ class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegat
     queue.async { if !self.capture.isRunning { self.capture.startRunning() } }
   }
 
-  // Also the way out when the sheet is swiped away.
+  // Also the way out however the view goes away.
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     queue.async { if self.capture.isRunning { self.capture.stopRunning() } }

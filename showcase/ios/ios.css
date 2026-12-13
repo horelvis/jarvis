@@ -136,4 +136,15 @@ body:not([data-state="idle"]):not([data-call="on"]) .type { border-color: transp
 .result.bad { color: var(--danger); }
 .result.good { color: var(--accent); }
 
+/* A wide screen (an iPad, or a phone on its side): the same one column, kept to a width that reads well and set in
+   the middle. Everything is placed from --gut, so a wider gutter is all it takes. */
+@media (min-width: 700px) {
+  :root { --gut: max(32px, calc((100vw - 760px) / 2)); }
+  .log { font-size: 16px; }
+  /* A call: Jarvis as large as the screen allows, whichever way it is held, with her state and the clock under her. */
+  body[data-call="on"]:not([data-history="on"]) .avatar { width: min(64vw, 60vh, 560px); }
+  body[data-call="on"]:not([data-history="on"]) .status { font-size: clamp(48px, min(9vw, 14vh), 112px); text-align: center; }
+  body[data-call="on"]:not([data-history="on"]) .clock { text-align: center; }
+}
+
 @media (prefers-reduced-motion: reduce) { .mic { transition: none; } .mic:active { transform: none; } }

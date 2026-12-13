@@ -12,7 +12,7 @@ import { personName, readLink } from '../tauri/sidecar/cloudlink.mjs';
 import { GROK_CARD } from '../tauri/sidecar/livecards.mjs';
 import { avatar } from './avatar.mjs';
 import { liveCall } from './live.mjs';
-import { speakable, speaker, wave, callClock } from './logic.mjs';
+import { speakable, speaker, wave, callClock, device } from './logic.mjs';
 import { nativeFetch } from './native-fetch.mjs';
 
 const { invoke, Channel } = window.__TAURI__.core;
@@ -27,10 +27,12 @@ const store = {
   set(name, value) { try { value ? localStorage.setItem(`jarvis.${name}`, value) : localStorage.removeItem(`jarvis.${name}`); } catch {} },
 };
 
+// The words for this device, where the page names it.
+const DEVICE = device();
 // What the agent is told when a conversation begins (a system message, see cloudchat.mjs).
-const VOICE = 'The user is talking to you by voice on their iPhone, and your reply is read aloud to them. Answer the way people speak: plain sentences, the answer first, a few sentences at most unless they ask for more. No Markdown, lists, tables, code blocks or web addresses unless they ask for them. Reply in the language they speak.';
+const VOICE = `The user is talking to you by voice on their ${DEVICE}, and your reply is read aloud to them. Answer the way people speak: plain sentences, the answer first, a few sentences at most unless they ask for more. No Markdown, lists, tables, code blocks or web addresses unless they ask for them. Reply in the language they speak.`;
 // What she is told at the start of a live call.
-const CALL = 'You are Jarvis, on a live voice call with the user on their iPhone: everything you say is heard out loud, the moment you say it, and they can cut in any time. Talk like on the phone: one to three short sentences, plain words, contractions. No markdown, lists, emoji, links or code: they would be read aloud. Reply in the language they are speaking and keep to it; only switch when they clearly do. You can search the web and X: do it for anything recent or that you are not sure of (news, weather, prices, scores, facts), say in a few words that you are looking it up, then give the answer, not the sources.';
+const CALL = `You are Jarvis, on a live voice call with the user on their ${DEVICE}: everything you say is heard out loud, the moment you say it, and they can cut in any time. Talk like on the phone: one to three short sentences, plain words, contractions. No markdown, lists, emoji, links or code: they would be read aloud. Reply in the language they are speaking and keep to it; only switch when they clearly do. You can search the web and X: do it for anything recent or that you are not sure of (news, weather, prices, scores, facts), say in a few words that you are looking it up, then give the answer, not the sources.`;
 // Added when the user's agent is set up on this phone: the call can hand it work.
 const CALL_AGENT = ' You can also hand work to the user\'s own agent with ask_agent: it knows them and can use their accounts and tools (mail, calendar, files, whatever they connected). Use it for anything about their own things or that needs doing for them, never for small talk or what a search answers. It can take a minute: first say in a few words that you are asking their agent, and when its answer comes back, tell it in your own short spoken words.';
 const ASK_AGENT = {
@@ -97,7 +99,7 @@ function askAgent(request) {
     if (!call.on || mine !== calls) return { error: 'The call is over.' };
     line('tool', `Asking your agent: ${request}`);
     $('status').textContent = 'Asking agent'; // until the call's next change of state says otherwise
-    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', system: VOICE + who(), on: onChat });
+    chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: `Jarvis on ${DEVICE}`, system: VOICE + who(), on: onChat });
     const turn = chat, texts = handed = [];
     const result = await turn.say(request).catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
     if (handed === texts) handed = null;
@@ -142,7 +144,7 @@ async function send(text) {
   setState('thinking');
   if (running) await running.catch(() => {}); // the turn you talked over: let it finish stopping
   if (mine !== sends) return; // stopped meanwhile
-  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: 'Jarvis on iPhone', system: VOICE + who(), on: onChat });
+  chat ??= cloudChat({ settings: s, clientOptions, session: store.get('session') || null, title: `Jarvis on ${DEVICE}`, system: VOICE + who(), on: onChat });
   muted = false; feed.reset(); shown.clear();
   if (live) overhear();
   const turn = chat, said = running = turn.say(text), result = await said;
@@ -277,7 +279,7 @@ async function placeCall() {
   allowed ??= await voice('authorize').catch(() => null);
   if (!allowed?.mic) {
     allowed = null;
-    return line('error', 'Jarvis needs the microphone. Turn it on in the iPhone\'s Settings, under Jarvis.');
+    return line('error', 'Jarvis needs the microphone. Turn it on in the ' + DEVICE + '\'s Settings, under Jarvis.');
   }
   await call.start();
 }
@@ -306,7 +308,7 @@ async function hear() {
   allowed ??= await voice('authorize').catch(() => null);
   if (!allowed?.mic || !allowed?.speech) {
     allowed = null; live = false; setState('idle');
-    return line('error', 'Jarvis needs the microphone and speech recognition. Turn them on in the iPhone\'s Settings, under Jarvis, or type instead.');
+    return line('error', 'Jarvis needs the microphone and speech recognition. Turn them on in the ' + DEVICE + '\'s Settings, under Jarvis, or type instead.');
   }
   try {
     await voice('listen', { locale: locale(), auto: true });

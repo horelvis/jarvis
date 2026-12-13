@@ -25,7 +25,7 @@ tauri::ios_plugin_binding!(init_plugin_voice);
 pub const SECRETS: &[&str] = &["anthropic", "xai"];
 /// Where a live voice call may connect, and whose key signs it. Nothing else: the page picks from this list.
 pub const LIVE: &[(&str, &str)] = &[("wss://api.x.ai/v1/realtime", "xai")];
-const ONLY_IOS: &str = "Voice only works on the iPhone";
+const ONLY_IOS: &str = "Voice only works on an iPhone or iPad";
 
 pub fn secret_name_ok(name: &str) -> bool {
     SECRETS.contains(&name)

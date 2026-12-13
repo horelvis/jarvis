@@ -33,7 +33,9 @@ into it and her voice out of the speaker. The card's `search` lists the tools th
 search); the call asks for them and has nothing to answer. With the agent set up, the call also offers her `ask_agent`
 (`showcase/ios/app.mjs`): she hands your agent a task through the same conversation, one at a time, and says its
 answer; a request still waiting when the call ends is dropped. While a call fills the screen, Jarvis herself is drawn
-in the middle (`showcase/ios/avatar.mjs`, the desktop's globe from `showcase/jarvis`, which `ios/build.sh` copies in). No sidecar, overlay or hands there. Nobody types the settings on the
+in the middle (`showcase/ios/avatar.mjs`, the desktop's globe from `showcase/jarvis`, which `ios/build.sh` copies in). No sidecar, overlay or hands there. The same app runs on an iPad
+(the Xcode project is for both): on a wide screen the page keeps its one column in the middle (`ios.css`), and
+`device()` in `logic.mjs` says which of the two it is on, for the words the page and the agent use. Nobody types the settings on the
 phone: the desktop panel's Connect an iPhone (Model, Cloud & Docker) shows them as a QR code for the phone to scan
 (`sidecar/cloudlink.mjs` is the code's format, shared by both; `cloudqr.mjs` draws it). That code holds the API key (and the xAI key, when one is saved):
 the sidecar hands the panel only the picture, does Copy as text itself, and never logs it. A code can be made for
